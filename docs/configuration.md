@@ -146,7 +146,9 @@ defaults:
   battery_available_energy: sensor.battery_available_energy
 ```
 
-Use an entity that already accounts for the inverter's reserve/minimum state of charge when possible. Do not use a state-of-charge percentage, nominal battery capacity, or cumulative charged/discharged-energy counter.
+Use an entity that already accounts for the inverter's reserve/minimum state of charge. Energy Profiler uses this input as-is: it does not subtract a reserve itself. If your source reports stored energy including the reserve, provide a separate usable-energy sensor calculated as `max(0, stored_kwh - capacity_kwh * reserve_percent / 100)`, preferably reading the reserve from the inverter so changes are reflected automatically. For example, a 24.25 kWh battery with a 10% reserve and 2.84 kWh stored has only 0.415 kWh available for a cycle. The reserve is a percentage of the battery's full capacity, not of its remaining energy. The same usable-energy input is used for the battery-ready timestamp below.
+
+Do not use a state-of-charge percentage, nominal battery capacity, or cumulative charged/discharged-energy counter. If the stored energy, capacity or reserve is unavailable, the derived usable-energy sensor should be unavailable too, rather than assume a zero reserve.
 
 For each device with `running:` and `cycle_tracking:`, this enables `binary_sensor.<prefix>_battery_can_cover_average_cycle`. It compares the current usable battery kWh with `sensor.<prefix>_cycles_energy_mean`, which is preserved from valid completed cycles. The sensor is unavailable until at least one valid, non-zero cycle exists or whenever either input is unreadable. Its attributes expose the two operands, the energy margin, the number of average cycles covered and the valid-cycle sample count.
 

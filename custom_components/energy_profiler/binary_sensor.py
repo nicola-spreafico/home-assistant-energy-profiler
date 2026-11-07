@@ -155,8 +155,15 @@ class _DebouncedPowerBase(_RunningBase):
     def _schedule(self, target: bool, delay) -> None:
         self._cancel()
         self._pending = target
+
+        @callback
+        def fire(_now) -> None:
+            # Mark the actual timer callable, not only _fire: an unmarked
+            # wrapper is dispatched to an executor by Home Assistant.
+            self._fire(target)
+
         self._unsub_timer = async_call_later(
-            self.hass, delay, lambda _now: self._fire(target)
+            self.hass, delay, fire
         )
 
     @callback
