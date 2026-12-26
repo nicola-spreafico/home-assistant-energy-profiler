@@ -36,6 +36,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
+from .coalesce import RATIO_WINDOW, CoalescedSensorMixin
 from .const import CONF_FLOW_BATTERY, CONF_FLOW_SOLAR, DEFAULT_PERCENTAGE_PRECISION
 from .flows import read_weights, self_fraction, solar_fraction_of_self
 
@@ -190,7 +191,7 @@ class EnergyFlowSplitter(SplitPortionSensor):
             battery.add(self_portion)
 
 
-class EnergyRatioSensor(SensorEntity):
+class EnergyRatioSensor(CoalescedSensorMixin, SensorEntity):
     """Live percentage view of the split: ``numerator / denominator * 100``.
 
     Used for self-sufficiency (``from_self / total``) and for each portion's
@@ -204,6 +205,7 @@ class EnergyRatioSensor(SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     # Display only: the state keeps the 6 decimals the ratio is computed to.
     _attr_suggested_display_precision = DEFAULT_PERCENTAGE_PRECISION
+    _window = RATIO_WINDOW
 
     def __init__(
         self,
@@ -239,14 +241,9 @@ class EnergyRatioSensor(SensorEntity):
         self._recalculate()
         self.async_on_remove(
             async_track_state_change_event(
-                self.hass, [self._numerator, self._denominator], self._async_on_change
+                self.hass, [self._numerator, self._denominator], self._schedule_update
             )
         )
-
-    @callback
-    def _async_on_change(self, event: Event) -> None:
-        self._recalculate()
-        self.async_write_ha_state()
 
     @callback
     def _recalculate(self) -> None:

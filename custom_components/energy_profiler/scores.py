@@ -36,6 +36,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.event import async_track_state_change_event
 
+from .coalesce import BASELINE_WINDOW, CoalescedSensorMixin
 from .const import DEFAULT_INDEX_PRECISION
 from .lean import build_period_meters
 from .split import DEFAULT_MAX_DELTA, EnergyRatioSensor
@@ -191,7 +192,7 @@ class MinDenominatorRatioSensor(EnergyRatioSensor):
         await super().async_added_to_hass()
         self.async_on_remove(
             async_track_state_change_event(
-                self.hass, [self._alternate], self._async_on_change
+                self.hass, [self._alternate], self._schedule_update
             )
         )
 
@@ -221,11 +222,12 @@ class MinDenominatorRatioSensor(EnergyRatioSensor):
         self._attr_native_value = round(min(max(portion / total * 100, 0.0), 100.0), 6)
 
 
-class _BaselineSensor(SensorEntity):
+class _BaselineSensor(CoalescedSensorMixin, SensorEntity):
     """Base for the two views of "this device versus the house, same period"."""
 
     _attr_should_poll = False
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _window = BASELINE_WINDOW
 
     def __init__(
         self,
@@ -254,13 +256,10 @@ class _BaselineSensor(SensorEntity):
         await super().async_added_to_hass()
         self._recalculate()
         self.async_on_remove(
-            async_track_state_change_event(self.hass, self._sources, self._on_change)
+            async_track_state_change_event(
+                self.hass, self._sources, self._schedule_update
+            )
         )
-
-    @callback
-    def _on_change(self, event: Event) -> None:
-        self._recalculate()
-        self.async_write_ha_state()
 
     @callback
     def _unavailable(self) -> None:

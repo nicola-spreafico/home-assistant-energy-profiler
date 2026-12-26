@@ -30,6 +30,21 @@ Every entity below carries two markers:
   - 📈 *worth recording* — changes at meaningful moments; its state history is useful
 - **↺ resettable** — supports the `energy_profiler.reset` entity service. The 🚫 period meters are native Lean entities instead, maintained through Lean's own services — see [Services & Actions](services.md).
 
+## How often they update
+
+Accumulators (energy, split and cost lifetimes, with their period meters) react to **every** reading: none of the energy is approximated.
+
+Derived views hold no memory, so a burst of changes is evaluated once, with the latest values:
+
+| View | Published at most every |
+| --- | --- |
+| `_power_from_*` when the **house flows** move | 5 s (immediately when the appliance's own power moves) |
+| `_percentage_*` | 10 s |
+| `_from_self_index_*`, `_from_self_advantage_*` | 30 s |
+| `energy_profiler_self_ranking_*` | 30 s |
+
+Nothing is polled: with no changes, nothing runs. An unchanged value is not published again (the ranking always is, because its table lives in the attributes). At the end of a period the closing value of a percentage or a comparison may therefore predate the last readings by up to the windows above, added along the chain (under a minute).
+
 ## Per-appliance device tree
 
 Each configured appliance is the parent of up to four contextual child devices. A child exists only when its family is enabled.

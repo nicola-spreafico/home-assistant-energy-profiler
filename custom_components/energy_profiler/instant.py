@@ -23,6 +23,8 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
+from .coalesce import CoalescedSensorMixin
+
 _LOGGER = logging.getLogger(__name__)
 
 _INVALID = (None, STATE_UNAVAILABLE, STATE_UNKNOWN)
@@ -37,7 +39,7 @@ def _to_float(value) -> float | None:
         return None
 
 
-class InstantCostSensor(SensorEntity):
+class InstantCostSensor(CoalescedSensorMixin, SensorEntity):
     """Projected cost rate = ``(power/1000) * price * hours_factor`` (€/h, €/d, ...)."""
 
     _attr_should_poll = False
@@ -71,8 +73,9 @@ class InstantCostSensor(SensorEntity):
 
     @callback
     def _on_change(self, event: Event) -> None:
-        self._recalculate()
-        self.async_write_ha_state()
+        # Immediate: its sources are one device's power (already coalesced when it
+        # is the grid share) and a tariff. Only unchanged values are held back.
+        self._update_if_changed()
 
     @callback
     def _recalculate(self) -> None:
