@@ -1,6 +1,6 @@
 # Energy Profiler
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![Marketplace Custom](https://img.shields.io/badge/Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
 [![Validate](https://github.com/nicola-spreafico/home-assistant-energy-profiler/actions/workflows/validate.yml/badge.svg)](https://github.com/nicola-spreafico/home-assistant-energy-profiler/actions/workflows/validate.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/nicola-spreafico/home-assistant-energy-profiler)](https://github.com/nicola-spreafico/home-assistant-energy-profiler/releases)
 [![License: GPL-3.0](https://img.shields.io/github/license/nicola-spreafico/home-assistant-energy-profiler)](LICENSE)
@@ -104,6 +104,35 @@ used only by the cycle solar-readiness timestamp. Energy Profiler deliberately
 standardizes that feature on Solcast because its detailed time-series forecast
 supplies the required accuracy and interval data. Without Solcast, omit
 `solcast_forecast`: every other profile and entity continues to work.
+
+## Installation
+
+### Marketplace (Home Assistant 2026.11 or newer)
+
+[![Open in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=nicola-spreafico&repository=home-assistant-energy-profiler&category=integration)
+
+The Marketplace is built into Home Assistant and replaces HACS. Use the button
+above, or:
+
+1. Open **Settings > Marketplace** and select **Add from link**.
+2. Enter `nicola-spreafico/home-assistant-energy-profiler` and select **Add**.
+   Connect your GitHub account if the Marketplace asks for it.
+3. Open **Energy Profiler** in the list and select **Install**.
+4. Restart Home Assistant if a repair asks for it.
+
+### HACS (Home Assistant 2026.10 or older)
+
+Use [Install Energy Profiler with HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=nicola-spreafico&repository=home-assistant-energy-profiler&category=integration), or:
+
+1. Open HACS.
+2. Add this repository as a custom repository, with the **Integration** type.
+3. Install **Energy Profiler**.
+4. Restart Home Assistant.
+
+### Manual installation
+
+Copy `custom_components/energy_profiler` into the Home Assistant
+`custom_components` directory, then restart Home Assistant.
 
 ## Quick Start
 
