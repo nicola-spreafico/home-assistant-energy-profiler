@@ -39,11 +39,15 @@ Derived views hold no memory, so a burst of changes is evaluated once, with the 
 | View | Published at most every |
 | --- | --- |
 | `_power_from_*` when the **house flows** move | 5 s (immediately when the appliance's own power moves) |
-| `_percentage_*` | 10 s |
-| `_from_self_index_*`, `_from_self_advantage_*` | 30 s |
-| `energy_profiler_self_ranking_*` | 30 s |
+| `_cycle_live_from_self_percentage` (the run in progress) | 10 s |
+| `_percentage_*`, `_from_self_index_*`, `_from_self_advantage_*`, `energy_profiler_self_ranking_*` over an hour or a day | 60 s |
+| The same views over longer periods and lifetimes | 5 min |
 
-Nothing is polled: with no changes, nothing runs. An unchanged value is not published again (the ranking always is, because its table lives in the attributes). At the end of a period the closing value of a percentage or a comparison may therefore predate the last readings by up to the windows above, added along the chain (under a minute).
+A view with no value yet, such as right after a restart, is evaluated within 10 s. Windows close on shared 5-second ticks, so an open dashboard receives the changes together and redraws once, instead of once per entity.
+
+Published values are rounded, so a change too small to see is not sent: attributed power to 0.1 W, percentages to 2 decimals, indexes to 3, advantages to 1 Wh, projected costs to 1 cent (hourly: 3 decimals). The house self-sufficiency keeps 6 decimals, because the advantages are computed from it. Energy and cost totals are never rounded.
+
+Nothing is polled: with no changes, nothing runs. An unchanged value is not published again (the ranking always is, because its table lives in the attributes). At the end of a period the closing value of a percentage or a comparison may therefore predate the last readings by up to the windows above, added along the chain: about three minutes for a day, and up to a quarter of an hour for longer periods, where it does not affect the figure noticeably.
 
 ## Per-appliance device tree
 

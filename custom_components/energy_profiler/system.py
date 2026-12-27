@@ -121,7 +121,7 @@ class HouseSharePercentageSensor(_HouseSensor):
             value = self_fraction(weights) * 100
         else:
             value = weights.get(self._portion, 0.0) / total * 100
-        self._attr_native_value = round(value, 6)
+        self._attr_native_value = round(value, 2)
 
 
 class ConfigurationSensor(SensorEntity):

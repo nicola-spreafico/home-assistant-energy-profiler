@@ -96,9 +96,42 @@ class CoalesceTests(unittest.TestCase):
             self.sensor._unsub_window = None
             self.sensor._schedule_update()
             delay = self.timer.call_args.args[1]
-            self.assertGreaterEqual(delay, self.sensor._window / 2)
+            self.assertGreater(delay, 0)
             self.assertLessEqual(delay, self.sensor._window)
         self.assertTrue(getattr(self.timer.call_args.args[2], "_hass_callback", False))
+
+    def deadlines(self, window, value, count=300):
+        self.sensor._window = window
+        self.sensor.native_value = value
+        found = set()
+        with patch.object(self.module, "monotonic", return_value=1002.3):
+            for index in range(count):
+                self.sensor.entity_id = f"sensor.test_{index}"
+                self.sensor._unsub_window = None
+                self.sensor._schedule_update()
+                found.add(round(1002.3 + self.timer.call_args.args[1], 6))
+        return found
+
+    def test_windows_close_on_shared_ticks(self):
+        for window in (5, 60, 300):
+            found = self.deadlines(window, 1)
+            self.assertTrue(all(value % self.module.TICK == 0 for value in found), found)
+            self.assertLessEqual(max(found), 1002.3 + window)
+        self.assertEqual(self.deadlines(5, 1), {1005})
+        # The work of a long window is still spread over several ticks.
+        self.assertGreater(len(self.deadlines(300, 1)), 20)
+
+    def test_first_value_does_not_wait_for_a_long_window(self):
+        self.assertLessEqual(max(self.deadlines(300, None)), 1002.3 + 10)
+
+    def test_window_follows_the_period(self):
+        window = self.module.period_window
+        self.assertEqual(window("tv_energy_from_self_percentage_daily_live"), 60)
+        self.assertEqual(window("energy_profiler_self_ranking_daily"), 60)
+        self.assertEqual(window("tv_cycles_from_self_percentage_mean"), 60)
+        self.assertEqual(window("tv_cycle_live_from_self_percentage"), 10)
+        for period in ("monthly_live", "yearly_live", "lifetime"):
+            self.assertEqual(window(f"tv_energy_from_self_percentage_{period}"), 300)
 
     def test_removal_cancels_a_pending_evaluation(self):
         self.sensor._schedule_update()

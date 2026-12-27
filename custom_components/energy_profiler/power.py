@@ -31,6 +31,10 @@ from .flows import read_weights, self_fraction, solar_fraction_of_self, source_e
 
 _LOGGER = logging.getLogger(__name__)
 
+# Decimals of the attributed power. The meters themselves resolve about a tenth of
+# a watt; finer digits only follow the house mix and would be published nonstop.
+_POWER_DECIMALS = 1
+
 _INVALID = (None, STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 
@@ -173,4 +177,4 @@ class PowerSplitSensor(CoalescedSensorMixin, SensorEntity):
             self._attr_native_value = None
             return
         self._attr_available = True
-        self._attr_native_value = round(power * self._factor(weights), 6)
+        self._attr_native_value = round(power * self._factor(weights), _POWER_DECIMALS)

@@ -66,7 +66,7 @@ from .scores import (
     SelfEnergySensor,
     build_scored_periods,
 )
-from .split import EnergyRatioSensor, SplitPortionSensor
+from .split import BASELINE_DECIMALS, EnergyRatioSensor, SplitPortionSensor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -251,7 +251,7 @@ def _scores(hass, device, self_lifetime: str, denominators: dict[str, str]) -> l
         EnergyRatioSensor(
             hass, slug=f"{BASELINE_SLUG}_lifetime",
             numerator=f"sensor.{self_lifetime}", denominator=consumption,
-            icon=ICON_SUFFICIENCY,
+            icon=ICON_SUFFICIENCY, precision=BASELINE_DECIMALS,
         )
     )
     entities += build_scored_periods(
@@ -260,6 +260,7 @@ def _scores(hass, device, self_lifetime: str, denominators: dict[str, str]) -> l
         factory=lambda cycle, slug: EnergyRatioSensor(
             hass, slug=slug, numerator=self_for(cycle),
             denominator=consumption_for(cycle), icon=ICON_SUFFICIENCY, visible=False,
+            precision=BASELINE_DECIMALS,
         ),
     )
 

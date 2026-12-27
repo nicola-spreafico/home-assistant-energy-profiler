@@ -36,7 +36,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .coalesce import RATIO_WINDOW, CoalescedSensorMixin
+from .coalesce import CoalescedSensorMixin, period_window
 from .const import CONF_FLOW_BATTERY, CONF_FLOW_SOLAR, DEFAULT_PERCENTAGE_PRECISION
 from .flows import read_weights, self_fraction, solar_fraction_of_self
 
@@ -44,6 +44,13 @@ _LOGGER = logging.getLogger(__name__)
 
 # Energy deltas above this (kWh) are treated as meter resets / spikes and skipped.
 DEFAULT_MAX_DELTA = 5.0
+
+# Decimals a percentage is published with. One more than the UI shows: finer
+# digits change at every evaluation and each change is pushed to every browser.
+PERCENTAGE_DECIMALS = 2
+# For a percentage other sensors multiply by an energy: on a yearly total of
+# thousands of kWh the published rounding would become a visible error.
+BASELINE_DECIMALS = 6
 
 _INVALID = (None, STATE_UNAVAILABLE, STATE_UNKNOWN)
 
@@ -203,9 +210,8 @@ class EnergyRatioSensor(CoalescedSensorMixin, SensorEntity):
     _attr_should_poll = False
     _attr_native_unit_of_measurement = "%"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    # Display only: the state keeps the 6 decimals the ratio is computed to.
+    # Display only: the state keeps ``precision`` decimals.
     _attr_suggested_display_precision = DEFAULT_PERCENTAGE_PRECISION
-    _window = RATIO_WINDOW
 
     def __init__(
         self,
@@ -218,6 +224,7 @@ class EnergyRatioSensor(CoalescedSensorMixin, SensorEntity):
         name: str | None = None,
         visible: bool = True,
         maximum: float | None = None,
+        precision: int = PERCENTAGE_DECIMALS,
     ) -> None:
         self.hass = hass
         self.entity_id = f"sensor.{slug}"
@@ -229,6 +236,8 @@ class EnergyRatioSensor(CoalescedSensorMixin, SensorEntity):
         # Open by default: on a share of the consumption, a reading above 100 is
         # a measurement fault that should stay visible.
         self._maximum = maximum
+        self._precision = precision
+        self._window = period_window(slug)
         self._attr_native_value = None
         # Ratios that exist only to feed a period meter are registered but
         # hidden: the meter carries the name and the history, and showing both
@@ -268,4 +277,4 @@ class EnergyRatioSensor(CoalescedSensorMixin, SensorEntity):
         ratio = max(0.0, (portion / total) * 100)
         if self._maximum is not None:
             ratio = min(ratio, self._maximum)
-        self._attr_native_value = round(ratio, 6)
+        self._attr_native_value = round(ratio, self._precision)

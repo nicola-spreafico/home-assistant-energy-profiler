@@ -36,13 +36,18 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .coalesce import BASELINE_WINDOW, CoalescedSensorMixin
+from .coalesce import CoalescedSensorMixin, period_window
 from .const import CONF_FLOW_BATTERY, CONF_FLOW_SOLAR, DEFAULT_INDEX_PRECISION
 from .flows import read_weights, solar_fraction_of_self
 from .lean import build_period_meters
 from .split import DEFAULT_MAX_DELTA, EnergyRatioSensor, SplitPortionSensor
 
 _LOGGER = logging.getLogger(__name__)
+
+# Decimals the comparisons are published with: nothing is computed from them but
+# the ranking, which rounds the advantage to the same Wh.
+_INDEX_DECIMALS = 3
+_ADVANTAGE_DECIMALS = 3
 
 _INVALID = (None, STATE_UNAVAILABLE, STATE_UNKNOWN)
 
@@ -236,7 +241,9 @@ class PairShareSensor(EnergyRatioSensor):
             self._attr_native_value = None
             return
         self._attr_available = True
-        self._attr_native_value = round(portion / (portion + other) * 100, 6)
+        self._attr_native_value = round(
+            portion / (portion + other) * 100, self._precision
+        )
 
 
 class MinDenominatorRatioSensor(EnergyRatioSensor):
@@ -291,7 +298,9 @@ class MinDenominatorRatioSensor(EnergyRatioSensor):
         # reason it is on every other ratio here: overnight the self-consumed
         # energy is a difference of two counters that do not tick together, and
         # it wanders either side of the zero it should be sitting on.
-        self._attr_native_value = round(min(max(portion / total * 100, 0.0), 100.0), 6)
+        self._attr_native_value = round(
+            min(max(portion / total * 100, 0.0), 100.0), self._precision
+        )
 
 
 class _BaselineSensor(CoalescedSensorMixin, SensorEntity):
@@ -299,7 +308,6 @@ class _BaselineSensor(CoalescedSensorMixin, SensorEntity):
 
     _attr_should_poll = False
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _window = BASELINE_WINDOW
 
     def __init__(
         self,
@@ -316,6 +324,7 @@ class _BaselineSensor(CoalescedSensorMixin, SensorEntity):
         self._attr_name = slug
         self._attr_icon = icon
         self._sources = sources
+        self._window = period_window(slug)
         self._attr_native_value = None
         # Hidden helpers feed a period meter and nothing else: the meter owns
         # the public name and the long-term series, so a second one here would
@@ -380,7 +389,7 @@ class BaselineIndexSensor(_BaselineSensor):
             self._unavailable()
             return
         self._attr_available = True
-        self._attr_native_value = round(device / house, 6)
+        self._attr_native_value = round(device / house, _INDEX_DECIMALS)
 
 
 class BaselineAdvantageSensor(_BaselineSensor):
@@ -428,7 +437,9 @@ class BaselineAdvantageSensor(_BaselineSensor):
             self._unavailable()
             return
         self._attr_available = True
-        self._attr_native_value = round(from_self - total * (house / 100.0), 6)
+        self._attr_native_value = round(
+            from_self - total * (house / 100.0), _ADVANTAGE_DECIMALS
+        )
 
 
 class EnergyBalanceSensor(DeltaCombinationSensor):

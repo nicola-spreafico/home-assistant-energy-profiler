@@ -86,7 +86,10 @@ class InstantCostSensor(CoalescedSensorMixin, SensorEntity):
             self._attr_native_value = None
             return
         self._attr_available = True
-        self._attr_native_value = round((power / 1000) * price * self._factor, 3)
+        # Cents are enough for a projection over a day or longer; the hourly rate is
+        # small and needs the extra digit.
+        digits = 3 if self._factor <= 1 else 2
+        self._attr_native_value = round((power / 1000) * price * self._factor, digits)
 
 
 # period -> (unit, hours in that period). The factor turns the €/h rate into € per

@@ -25,6 +25,7 @@ one-shot timer, not polling: with no changes, nothing runs.
 from __future__ import annotations
 
 from datetime import datetime
+from time import monotonic
 from zlib import crc32
 
 from homeassistant.core import CALLBACK_TYPE, Event, callback
@@ -33,9 +34,34 @@ from homeassistant.helpers.event import async_call_later
 # Seconds a window may stay open. Live power is what somebody watches on a
 # dashboard, so it stays quick; comparisons against the house move slowly.
 POWER_WINDOW = 5
-RATIO_WINDOW = 10
-BASELINE_WINDOW = 30
-RANKING_WINDOW = 30
+CYCLE_WINDOW = 10
+DAILY_WINDOW = 60
+LONG_WINDOW = 300
+# While there is no value yet (startup, sources still loading) waiting minutes
+# for the first one would leave the dashboard empty: evaluate soon instead.
+FIRST_VALUE_WINDOW = 10
+
+# Seconds between the shared instants at which windows close.
+TICK = 5
+
+_LONG_PERIODS = (
+    "_weekly", "_monthly", "_bimonthly", "_quarterly", "_yearly", "_lifetime",
+)
+
+
+def period_window(slug: str) -> float:
+    """Window for a view over one period, from the cycle its slug ends with.
+
+    Every published change is pushed to every open browser, so a number nobody
+    can see moving should not be sent. A few minutes of consumption do not shift
+    a month or a year, while a day is short enough to be followed. It also bounds
+    how old the closing value of a period can be, which is why the short periods
+    keep the short window.
+    """
+    if "_cycle_live_" in slug:
+        # The run in progress is watched while it happens.
+        return CYCLE_WINDOW
+    return LONG_WINDOW if slug.removesuffix("_live").endswith(_LONG_PERIODS) else DAILY_WINDOW
 
 
 class CoalescedSensorMixin:
@@ -45,7 +71,7 @@ class CoalescedSensorMixin:
     and ``_attr_native_value`` from the current states.
     """
 
-    _window: float = RATIO_WINDOW
+    _window: float = DAILY_WINDOW
     _unsub_window: CALLBACK_TYPE | None = None
 
     @callback
@@ -53,12 +79,20 @@ class CoalescedSensorMixin:
         """Open a window, unless one is already open."""
         if self._unsub_window is not None:
             return
-        # Each entity closes its window at its own fixed point between half and
-        # the whole of it. Hundreds of siblings are woken by the same event, and
-        # a shared deadline would bunch their work into one long pause.
+        window = self._window
+        if self.native_value is None:
+            window = min(window, FIRST_VALUE_WINDOW)
+        # Each entity has its own fixed point in the second half of the window, so
+        # hundreds of siblings woken by one event do not all work in one pause.
+        # That point is then moved back onto a tick shared by every entity: the
+        # changes of one tick leave Home Assistant as one message, and a browser
+        # redraws once. Unaligned, they left one by one, tens per second, and
+        # kept every open dashboard busy redrawing.
         phase = 0.5 + (crc32(self.entity_id.encode()) % 1000) / 2000
+        now = monotonic()
+        deadline = (now + max(window * phase, TICK)) // TICK * TICK
         self._unsub_window = async_call_later(
-            self.hass, self._window * phase, self._close_window
+            self.hass, deadline - now, self._close_window
         )
 
     @callback

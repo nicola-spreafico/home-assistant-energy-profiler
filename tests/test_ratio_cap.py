@@ -70,6 +70,16 @@ class RatioCapTests(unittest.TestCase):
     def test_no_production_is_still_unavailable(self):
         self.assertFalse(self.ratio("3", "0", maximum=100.0)._attr_available)
 
+    def test_small_moves_are_rounded_away(self):
+        self.assertEqual(self.ratio("96.966681", "100")._attr_native_value, 96.97)
+
+    def test_the_baseline_keeps_its_precision(self):
+        exact = self.ratio("96.966681", "100", precision=self.split.BASELINE_DECIMALS)
+        self.assertEqual(exact._attr_native_value, 96.966681)
+        # Every baseline in house.py must ask for it: the advantages use it.
+        source = (PACKAGE / "house.py").read_text(encoding="utf-8")
+        self.assertEqual(source.count("precision=BASELINE_DECIMALS"), 2)
+
     def test_only_self_consumption_asks_for_the_cap(self):
         tree = ast.parse((PACKAGE / "house.py").read_text(encoding="utf-8"))
         capped = {}

@@ -35,7 +35,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .coalesce import RANKING_WINDOW, CoalescedSensorMixin
+from .coalesce import CoalescedSensorMixin, period_window
 from .const import CONF_INCLUDE_IN_RANKING, CONF_NAME, SYSTEM_PREFIX
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,7 +66,6 @@ class SelfRankingSensor(CoalescedSensorMixin, SensorEntity):
 
     _attr_should_poll = False
     _attr_icon = ICON_RANKING
-    _window = RANKING_WINDOW
 
     def __init__(
         self,
@@ -82,6 +81,7 @@ class SelfRankingSensor(CoalescedSensorMixin, SensorEntity):
         self.entity_id = f"sensor.{slug}"
         self._attr_unique_id = slug
         self._cycle = cycle
+        self._window = period_window(slug)
         self._house_self = house_self
         self._house_consumption = house_consumption
         # (label, advantage, index, percentage, energy) sources per device.
