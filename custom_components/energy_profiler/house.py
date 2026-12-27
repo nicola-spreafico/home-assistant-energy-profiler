@@ -48,21 +48,25 @@ from .const import (
     CONF_EFLOW_EXPORT,
     CONF_EFLOW_IMPORT,
     CONF_EFLOW_PRODUCTION,
+    CONF_FLOW_BATTERY,
+    CONF_FLOW_SOLAR,
     CONF_LIVE_UPDATE_INTERVAL,
     CONF_PERIODS,
     DEFAULT_PERCENTAGE_PRECISION,
     DEFAULT_PERIODS,
     SYSTEM_PREFIX,
 )
+from .flows import resolve_flows
 from .lean import build_period_meters
 from .scores import (
     DeltaCombinationSensor,
     EnergyBalanceSensor,
     MinDenominatorRatioSensor,
+    PairShareSensor,
     SelfEnergySensor,
     build_scored_periods,
 )
-from .split import EnergyRatioSensor
+from .split import EnergyRatioSensor, SplitPortionSensor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,6 +76,8 @@ ICON_CONSUMPTION = "mdi:solar-panel"
 ICON_PROSUMPTION = "mdi:sync"
 ICON_HOUSE = "mdi:home-lightning-bolt-outline"
 ICON_PRODUCTION = "mdi:weather-sunny"
+ICON_SOLAR = "mdi:weather-sunny"
+ICON_BATTERY = "mdi:home-battery"
 
 # The name every per-device comparison divides by. Kept here so the device stack
 # and the ranking cannot drift from what the house actually publishes.
@@ -105,11 +111,15 @@ def build(hass: HomeAssistant, defaults: dict, flows: dict) -> list:
     production = flows[CONF_EFLOW_PRODUCTION]
 
     self_lifetime = f"{SYSTEM_PREFIX}_self_energy_lifetime"
+    # Portions first: the self-energy sensor pushes into them as soon as it runs.
+    split_entities, split = _self_energy_split(hass, device, defaults)
     entities: list = [
+        *split_entities,
         SelfEnergySensor(
             hass, slug=self_lifetime,
             consumption=consumption, grid_import=grid_import, icon=ICON_SELF,
-        )
+            **split,
+        ),
     ]
     # net_consumption: the self-consumed total dips whenever the import meter
     # ticks a moment before the consumption one, and a meter that discarded
@@ -164,6 +174,56 @@ def build(hass: HomeAssistant, defaults: dict, flows: dict) -> list:
             )
         )
     return entities
+
+
+def _self_energy_split(hass, device, defaults: dict) -> tuple[list, dict]:
+    """Solar and battery portions of the self-consumed energy, in kWh and %.
+
+    Returns the entities plus the arguments that make ``SelfEnergySensor`` feed
+    them. Both are empty unless ``power_flows:`` tells the two channels apart:
+    with a single one, that channel is the whole self-consumed energy.
+    """
+    flows = resolve_flows(defaults)
+    if flows is None or len(flows["channels"]) < 2:
+        return [], {}
+
+    icons = {CONF_FLOW_SOLAR: ICON_SOLAR, CONF_FLOW_BATTERY: ICON_BATTERY}
+    base = f"{SYSTEM_PREFIX}_self_energy_from"
+    portions = {
+        channel: SplitPortionSensor(hass, slug=f"{base}_{channel}_lifetime", icon=icon)
+        for channel, icon in icons.items()
+    }
+    entities: list = list(portions.values())
+    for channel, other in (
+        (CONF_FLOW_SOLAR, CONF_FLOW_BATTERY),
+        (CONF_FLOW_BATTERY, CONF_FLOW_SOLAR),
+    ):
+        entities += build_period_meters(
+            hass, device, source=f"sensor.{base}_{channel}_lifetime",
+            name_suffix=f"self_energy_from_{channel}", unit="kWh",
+            device_class=SensorDeviceClass.ENERGY,
+        )
+        entities.append(
+            PairShareSensor(
+                hass, slug=f"{base}_{channel}_percentage_lifetime",
+                portion=f"sensor.{base}_{channel}_lifetime",
+                other=f"sensor.{base}_{other}_lifetime", icon=icons[channel],
+            )
+        )
+        entities += build_scored_periods(
+            hass, device, name_suffix=f"self_energy_from_{channel}_percentage",
+            unit="%", display_precision=DEFAULT_PERCENTAGE_PRECISION,
+            factory=lambda cycle, slug, channel=channel, other=other: PairShareSensor(
+                hass, slug=slug, portion=f"sensor.{base}_{channel}_{cycle}",
+                other=f"sensor.{base}_{other}_{cycle}", icon=icons[channel],
+                visible=False,
+            ),
+        )
+    return entities, {
+        "flows": flows,
+        "solar_portion": portions[CONF_FLOW_SOLAR],
+        "battery_portion": portions[CONF_FLOW_BATTERY],
+    }
 
 
 def _scores(hass, device, self_lifetime: str, denominators: dict[str, str]) -> list:

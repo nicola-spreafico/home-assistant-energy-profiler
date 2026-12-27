@@ -71,6 +71,8 @@ Built from `energy_flows:` ([Level 8](levels/08-prosumption.md)) rather than fro
 | Entity | Unit | Built when |
 | --- | --- | --- |
 | `sensor.energy_profiler_self_energy_lifetime` (+ `_<period>`) | kWh | `energy_flows` |
+| `sensor.energy_profiler_self_energy_from_solar/battery_lifetime` (+ `_<period>`) | kWh | `energy_flows` + both channels |
+| `sensor.energy_profiler_self_energy_from_solar/battery_percentage_lifetime` (+ `_<period>`) | % | `energy_flows` + both channels |
 | `sensor.energy_profiler_consumption_lifetime` (+ `_<period>`) | kWh | `energy_flows` |
 | `sensor.energy_profiler_production_lifetime` (+ `_<period>`) | kWh | + `production` |
 | `sensor.energy_profiler_energy_balance` | kWh | all four counters |

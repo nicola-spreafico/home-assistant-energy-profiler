@@ -235,6 +235,8 @@ The integration root owns its diagnostic plus every global house entity except t
 | `energy_profiler_from_grid_percentage` 💤 | % | `power_flows` | The grid's share right now |
 | `energy_profiler_from_solar/battery_percentage` 💤 | % | 2 channels | Each channel's share of the house load right now |
 | `energy_profiler_self_energy_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | `energy_flows` | `E_self`: consumption not imported — identically, production not exported |
+| `energy_profiler_self_energy_from_solar/battery_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | + `power_flows`, 2 channels | Where that self-consumed energy came from: straight from the panels, or out of the battery |
+| `energy_profiler_self_energy_from_solar/battery_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | + `power_flows`, 2 channels | Each channel's share **of the self-consumed energy**; the two sum to 100 |
 | `energy_profiler_consumption_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | `energy_flows` | House consumption observed by the integration; denominator of self-sufficiency and reusable in dashboards |
 | `energy_profiler_production_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | + `production` | House production observed by the integration; denominator of self-consumption/prosumption and reusable in dashboards |
 | `energy_profiler_energy_balance` 📈 | kWh | all four | Diagnostic: the two readings of `E_self` must agree; drift means a meter is wrong |

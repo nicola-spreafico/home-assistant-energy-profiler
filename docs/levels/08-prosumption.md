@@ -214,6 +214,8 @@ Historical exports must apply the same inclusion rule.
 | Entity | Unit | Needs | Description |
 | --- | --- | --- | --- |
 | `energy_profiler_self_energy_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | — | `E_self`: consumption not imported, accumulated from signed deltas so a meter reset cannot leak in |
+| `energy_profiler_self_energy_from_solar/battery_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | `power_flows` with 2 channels | `E_self` split between panels and battery discharge. The two add up to `E_self` from the moment they are created, within a meter tick; energy that arrives while the flows are unreadable is attributed at the next reading |
+| `energy_profiler_self_energy_from_solar/battery_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | `power_flows` with 2 channels | Each channel's share of `E_self`; the two sum to 100 |
 | `energy_profiler_consumption_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | — | House consumption observed by the integration — also the denominator of self-sufficiency |
 | `energy_profiler_production_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | `production` | House production observed by the integration — also the denominator of self-consumption and prosumption |
 | `energy_profiler_self_sufficiency_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | — | `E_self / consumption`. **The baseline** every per-device comparison divides by |
