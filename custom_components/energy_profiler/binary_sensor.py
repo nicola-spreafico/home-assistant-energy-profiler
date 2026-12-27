@@ -34,6 +34,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.template import result_as_boolean
 
 from . import families
+from .coalesce import flush_device_energy
 from .const import DOMAIN
 from .device import entity_label, family_device_info_for
 
@@ -88,6 +89,16 @@ class _RunningBase(BinarySensorEntity, RestoreEntity):
         last = await self.async_get_last_state()
         if last is not None and last.state in (STATE_ON, "off"):
             self._attr_is_on = last.state == STATE_ON
+
+    @callback
+    def async_write_ha_state(self) -> None:
+        # Every flavor publishes through here, so none can flip its state while
+        # energy drawn before the flip is still waiting to be published.
+        slug = self.entity_id.split(".", 1)[1]
+        flush_device_energy(
+            self.hass, slug.removesuffix("_running").removesuffix("_standby")
+        )
+        super().async_write_ha_state()
 
     @property
     def icon(self) -> str:

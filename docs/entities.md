@@ -32,13 +32,14 @@ Every entity below carries two markers:
 
 ## How often they update
 
-Accumulators (energy, split and cost lifetimes, with their period meters) react to **every** reading: none of the energy is approximated.
+Accumulators (energy, split and cost lifetimes, with their period meters) count **every** reading: none of the energy is approximated. They are published together every 5 s at most, and at once when the appliance starts or stops, so running, standby and cycle figures stay exact. Tariff and grid/solar/battery mix are the ones in force when the energy is published.
 
 Derived views hold no memory, so a burst of changes is evaluated once, with the latest values:
 
 | View | Published at most every |
 | --- | --- |
 | `_power_from_*` when the **house flows** move | 5 s (immediately when the appliance's own power moves) |
+| `_cost_instant_*` projections | 5 s |
 | `_cycle_live_from_self_percentage` (the run in progress) | 10 s |
 | `_percentage_*`, `_from_self_index_*`, `_from_self_advantage_*`, `energy_profiler_self_ranking_*` over an hour or a day | 60 s |
 | The same views over longer periods and lifetimes | 5 min |

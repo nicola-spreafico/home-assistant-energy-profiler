@@ -26,6 +26,8 @@ from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
+from .coalesce import BatchedPublishMixin
+
 _LOGGER = logging.getLogger(__name__)
 
 _INVALID = (None, STATE_UNAVAILABLE, STATE_UNKNOWN)
@@ -40,8 +42,11 @@ def _to_float(value) -> float | None:
         return None
 
 
-class EnergyLifetimeSensor(RestoreSensor):
+class EnergyLifetimeSensor(BatchedPublishMixin, RestoreSensor):
     """All-time kWh total: accumulates the positive deltas of the hw energy source."""
+
+    # Reads the hardware, so it sets the pace of everything downstream.
+    _batched = True
 
     _attr_should_poll = False
     _attr_device_class = SensorDeviceClass.ENERGY
@@ -75,6 +80,9 @@ class EnergyLifetimeSensor(RestoreSensor):
                 self._total = Decimal(str(last.native_value))
             except (InvalidOperation, ValueError):
                 self._total = Decimal(0)
+
+        if self._batched:
+            self._register_flusher()
 
         state = self.hass.states.get(self._energy_source)
         self._last_energy = _to_float(state.state if state else None)
@@ -114,7 +122,10 @@ class EnergyLifetimeSensor(RestoreSensor):
             return
 
         self._total += Decimal(str(diff))
-        self.async_write_ha_state()
+        if self._batched:
+            self._schedule_publish()
+        else:
+            self.async_write_ha_state()
 
 
 class GatedEnergyAccumulator(EnergyLifetimeSensor):
@@ -126,6 +137,9 @@ class GatedEnergyAccumulator(EnergyLifetimeSensor):
     is on. While the gatekeeper is off (or unavailable) the baseline is advanced
     but nothing is added, so out-of-gate energy is never counted.
     """
+
+    # Its source is the lifetime, which already moves on the shared tick.
+    _batched = False
 
     def __init__(
         self,

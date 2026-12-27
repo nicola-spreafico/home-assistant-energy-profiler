@@ -21,6 +21,7 @@ def callback(function):
 def load_module():
     core = types.ModuleType("homeassistant.core")
     core.CALLBACK_TYPE, core.Event, core.callback = object, object, callback
+    core.HomeAssistant = object
     event = types.ModuleType("homeassistant.helpers.event")
     event.async_call_later = Mock()
     stubs = {

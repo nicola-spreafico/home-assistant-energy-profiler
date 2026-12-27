@@ -74,12 +74,14 @@ class HouseSplitTests(unittest.TestCase):
     def flows(self, load, grid, battery):
         self.states.update({"sensor.load": load, "sensor.grid": grid, "sensor.batt": battery})
 
-    def tick(self, counter, kwh):
+    def tick(self, counter, kwh, publish=True):
         self.counters[counter] += kwh
         self.total._async_on_change(types.SimpleNamespace(data={
             "entity_id": counter,
             "new_state": types.SimpleNamespace(state=str(self.counters[counter])),
         }))
+        if publish:
+            self.total.flush()
 
     def assert_split(self, solar, battery):
         self.assertAlmostEqual(float(self.solar._total), solar, places=6)
@@ -96,6 +98,19 @@ class HouseSplitTests(unittest.TestCase):
             self.tick("sensor.use", 0.01)
         self.assert_split(0.75, 1.25)
         self.assertAlmostEqual(float(self.total._total), 2.0, places=6)
+
+    def test_readings_between_two_publications_are_all_counted(self):
+        self.build()
+        self.flows(1000, 0, 250)
+        for _ in range(100):
+            self.tick("sensor.use", 0.02, publish=False)
+            self.tick("sensor.imp", 0.01, publish=False)
+        self.assert_split(0, 0)
+        self.total.flush()
+        self.assert_split(0.75, 0.25)
+        self.assertAlmostEqual(float(self.total._total), 1.0, places=6)
+        self.total.flush()  # nothing waiting: must not attribute twice
+        self.assert_split(0.75, 0.25)
 
     def test_night_on_the_grid_does_not_drift(self):
         self.build()

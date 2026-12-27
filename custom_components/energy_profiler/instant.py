@@ -20,10 +20,10 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .coalesce import CoalescedSensorMixin
+from .coalesce import POWER_WINDOW, CoalescedSensorMixin
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +45,7 @@ class InstantCostSensor(CoalescedSensorMixin, SensorEntity):
     _attr_should_poll = False
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:currency-eur"
+    _window = POWER_WINDOW
 
     def __init__(
         self, hass: HomeAssistant, *, slug: str, power_source: str, price_source: str,
@@ -67,15 +68,9 @@ class InstantCostSensor(CoalescedSensorMixin, SensorEntity):
         self._recalculate()
         self.async_on_remove(
             async_track_state_change_event(
-                self.hass, [self._power_source, self._price_source], self._on_change
+                self.hass, [self._power_source, self._price_source], self._schedule_update
             )
         )
-
-    @callback
-    def _on_change(self, event: Event) -> None:
-        # Immediate: its sources are one device's power (already coalesced when it
-        # is the grid share) and a tariff. Only unchanged values are held back.
-        self._update_if_changed()
 
     @callback
     def _recalculate(self) -> None:

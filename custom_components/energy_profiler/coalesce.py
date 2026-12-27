@@ -5,7 +5,8 @@ react to every event:
 
 - **Accumulators** (lifetimes, splitters, costs) must see every tick: each one
   carries a delta that would otherwise be lost or attributed to the wrong mix.
-  They never use this module.
+  They still count every tick; the ones at the head of the chain only delay
+  *publishing* the total (see :class:`BatchedPublishMixin`).
 - **Derived views** (power shares, percentages, scores, ranking) hold no memory.
   Their value is a pure function of other states, so only the last evaluation
   matters and the intermediate ones are wasted work.
@@ -28,7 +29,7 @@ from datetime import datetime
 from time import monotonic
 from zlib import crc32
 
-from homeassistant.core import CALLBACK_TYPE, Event, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 
 # Seconds a window may stay open. Live power is what somebody watches on a
@@ -62,6 +63,71 @@ def period_window(slug: str) -> float:
         # The run in progress is watched while it happens.
         return CYCLE_WINDOW
     return LONG_WINDOW if slug.removesuffix("_live").endswith(_LONG_PERIODS) else DAILY_WINDOW
+
+
+_FLUSHERS = "energy_profiler_pending_publishers"
+
+
+class BatchedPublishMixin:
+    """Count every reading at once, publish the total on the next shared tick.
+
+    For the accumulators that read a hardware counter. Everything downstream —
+    split, costs, period meters — follows the published total by its deltas, so
+    it moves on the same tick and loses nothing: a delta that covers five seconds
+    is the sum of the readings in it. Only the head of the chain is delayed; a
+    second delay further down would add up without batching anything more.
+    """
+
+    _unsub_publish: CALLBACK_TYPE | None = None
+
+    @callback
+    def _schedule_publish(self) -> None:
+        if self._unsub_publish is not None:
+            return
+        now = monotonic()
+        self._unsub_publish = async_call_later(
+            self.hass, (now // TICK + 1) * TICK - now, self._publish_tick
+        )
+
+    @callback
+    def _publish_tick(self, _now: datetime) -> None:
+        self._unsub_publish = None
+        self._publish()
+
+    @callback
+    def _publish(self) -> None:
+        self.async_write_ha_state()
+
+    @callback
+    def flush(self) -> None:
+        """Publish now whatever is waiting for the tick."""
+        if self._unsub_publish is not None:
+            self._unsub_publish()
+            self._unsub_publish = None
+            self._publish()
+
+    @callback
+    def _register_flusher(self) -> None:
+        self.hass.data.setdefault(_FLUSHERS, {})[self.entity_id] = self.flush
+
+    async def async_will_remove_from_hass(self) -> None:
+        self.hass.data.get(_FLUSHERS, {}).pop(self.entity_id, None)
+        if self._unsub_publish is not None:
+            self._unsub_publish()
+            self._unsub_publish = None
+        await super().async_will_remove_from_hass()
+
+
+@callback
+def flush_device_energy(hass: HomeAssistant, prefix: str) -> None:
+    """Publish a device's waiting energy before its running/standby state flips.
+
+    That energy was drawn in the state being left. Published after the flip it
+    would be credited to the wrong side, and missing from the cycle's snapshot.
+    """
+    flush = hass.data.get(_FLUSHERS, {}).get(f"sensor.{prefix}_energy_lifetime")
+    if flush is not None:
+        flush()
 
 
 class CoalescedSensorMixin:

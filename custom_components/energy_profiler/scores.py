@@ -36,7 +36,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .coalesce import CoalescedSensorMixin, period_window
+from .coalesce import BatchedPublishMixin, CoalescedSensorMixin, period_window
 from .const import CONF_FLOW_BATTERY, CONF_FLOW_SOLAR, DEFAULT_INDEX_PRECISION
 from .flows import read_weights, solar_fraction_of_self
 from .lean import build_period_meters
@@ -61,7 +61,7 @@ def _to_float(value) -> float | None:
         return None
 
 
-class DeltaCombinationSensor(RestoreSensor):
+class DeltaCombinationSensor(BatchedPublishMixin, RestoreSensor):
     """Accumulates a signed combination of house counters' *deltas*, in kWh.
 
     Never subtracts raw totals. House counters are lifetime meters that were
@@ -107,6 +107,7 @@ class DeltaCombinationSensor(RestoreSensor):
         self._terms = terms
         self._max_delta = max_delta
         self._total = Decimal(0)
+        self._unpublished = Decimal(0)
         self._last: dict[str, float | None] = {eid: None for eid in terms}
 
     async def async_added_to_hass(self) -> None:
@@ -160,12 +161,18 @@ class DeltaCombinationSensor(RestoreSensor):
 
         signed = Decimal(str(diff)) * self._terms[entity_id]
         self._total += signed
+        self._unpublished += signed
+        self._schedule_publish()
+
+    @callback
+    def _publish(self) -> None:
         self.async_write_ha_state()
-        self._on_delta(signed)
+        delta, self._unpublished = self._unpublished, Decimal(0)
+        self._on_delta(delta)
 
     @callback
     def _on_delta(self, delta: Decimal) -> None:
-        """Hook for subclasses that attribute each accepted signed delta."""
+        """Hook for subclasses that attribute the signed delta just published."""
 
 
 class SelfEnergySensor(DeltaCombinationSensor):
