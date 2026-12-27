@@ -247,7 +247,7 @@ Each global percentage family is attached to its own dedicated child device:
 | Device | Entity | Unit | Unlocked by | Description |
 | --- | --- | --- | --- | --- |
 | **Energy Profiler (self-sufficiency)** | `energy_profiler_self_sufficiency_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | `energy_flows` | `E_self / consumption` — **the baseline** every per-device comparison divides by |
-| **Energy Profiler (self-consumption)** | `energy_profiler_self_consumption_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | + `production` | `E_self / production` |
+| **Energy Profiler (self-consumption)** | `energy_profiler_self_consumption_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | + `production` | `E_self / production` — capped at 100 |
 | **Energy Profiler (prosumption)** | `energy_profiler_prosumption_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | + `production` | `E_self / min(consumption, production)` — measured against whichever side was scarce |
 
 Each `_<period>` score also has a hidden `…_<period>_live` companion. It exists only to give the period meter something to mirror, carries no state class and writes no statistics — see [Level 8 → Recorder](levels/08-prosumption.md#recorder).

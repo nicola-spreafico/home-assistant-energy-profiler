@@ -206,12 +206,15 @@ def _scores(hass, device, self_lifetime: str, denominators: dict[str, str]) -> l
     if not production:
         return entities
 
-    # --- self-consumption: E_self / production. ---
+    # --- self-consumption: E_self / production, capped at 100. A battery hands
+    # back energy produced in an earlier period: after a night on battery the day
+    # opens with more energy self-consumed than produced, and without the cap the
+    # score would read several hundred percent until the sun catches up. ---
     entities.append(
         EnergyRatioSensor(
             hass, slug=f"{SYSTEM_PREFIX}_self_consumption_percentage_lifetime",
             numerator=f"sensor.{self_lifetime}", denominator=production,
-            icon=ICON_CONSUMPTION,
+            icon=ICON_CONSUMPTION, maximum=100.0,
         )
     )
     entities += build_scored_periods(
@@ -220,6 +223,7 @@ def _scores(hass, device, self_lifetime: str, denominators: dict[str, str]) -> l
         factory=lambda cycle, slug: EnergyRatioSensor(
             hass, slug=slug, numerator=self_for(cycle),
             denominator=production_for(cycle), icon=ICON_CONSUMPTION, visible=False,
+            maximum=100.0,
         ),
     )
 

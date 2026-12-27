@@ -217,6 +217,7 @@ class EnergyRatioSensor(CoalescedSensorMixin, SensorEntity):
         icon: str = "mdi:solar-power-variant",
         name: str | None = None,
         visible: bool = True,
+        maximum: float | None = None,
     ) -> None:
         self.hass = hass
         self.entity_id = f"sensor.{slug}"
@@ -225,6 +226,9 @@ class EnergyRatioSensor(CoalescedSensorMixin, SensorEntity):
         self._attr_icon = icon
         self._numerator = numerator
         self._denominator = denominator
+        # Open by default: on a share of the consumption, a reading above 100 is
+        # a measurement fault that should stay visible.
+        self._maximum = maximum
         self._attr_native_value = None
         # Ratios that exist only to feed a period meter are registered but
         # hidden: the meter carries the name and the history, and showing both
@@ -261,4 +265,7 @@ class EnergyRatioSensor(CoalescedSensorMixin, SensorEntity):
         # true value is zero — it wanders a few hundredths of a Wh either side.
         # Publishing that as "-2.3% self-sufficient" would be noise dressed as a
         # reading, and it propagates into everything scored against it.
-        self._attr_native_value = round(max(0.0, (portion / total) * 100), 6)
+        ratio = max(0.0, (portion / total) * 100)
+        if self._maximum is not None:
+            ratio = min(ratio, self._maximum)
+        self._attr_native_value = round(ratio, 6)

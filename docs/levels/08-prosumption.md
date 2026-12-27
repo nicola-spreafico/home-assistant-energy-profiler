@@ -73,6 +73,8 @@ And it changes the question it asks with the season on its own: in winter it tra
 
 > **Terminology.** Self-sufficiency and self-consumption are the standard pair in the photovoltaic literature (often SSR and SCR), and their common numerator is the same `E_self` used here. Normalising by `min()` is what statistics calls an *overlap coefficient*. "Prosumption" is this integration's name for it.
 
+> **With a battery**, a period can self-consume more than it produced, because part of that energy was generated earlier: a day that starts on battery has used several kWh before the panels make the first one. Self-consumption is therefore capped at 100, like prosumption. The cap does not touch the kWh counters.
+
 ---
 
 ## Part 2 — Minimum configuration
@@ -215,7 +217,7 @@ Historical exports must apply the same inclusion rule.
 | `energy_profiler_consumption_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | — | House consumption observed by the integration — also the denominator of self-sufficiency |
 | `energy_profiler_production_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | `production` | House production observed by the integration — also the denominator of self-consumption and prosumption |
 | `energy_profiler_self_sufficiency_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | — | `E_self / consumption`. **The baseline** every per-device comparison divides by |
-| `energy_profiler_self_consumption_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | `production` | `E_self / production` |
+| `energy_profiler_self_consumption_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | `production` | `E_self / production` — capped at 100 |
 | `energy_profiler_prosumption_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | `production` | `E_self / min(consumption, production)` — capped at 100 |
 | `energy_profiler_energy_balance` 📈 | kWh | all four | Diagnostic: `(consumption − import) − (production − export)`, which must sit at ~0 |
 | `energy_profiler_self_ranking_<period>` 💤 | — | — | The leaderboard. State = leading device; attributes carry the ordered table |
