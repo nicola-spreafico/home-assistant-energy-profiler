@@ -62,7 +62,7 @@ Each configured appliance is the parent of up to four contextual child devices. 
 | **<name> · Cycles** | Individual appliance runs | Completed/live/mean cycle analytics and battery/solar readiness |
 | **<name> · Standby** | Idle waste | Standby gatekeeper, duration and the full standby-energy stack |
 
-The child devices use `via_device` to point back to **<name>**; the appliance itself points to **Energy Profiler (system)**. This changes presentation only: entity IDs, unique IDs and recorder history are not split or renamed.
+The child devices point back to **<name>**; the appliance itself points to **Energy Profiler (system)**. This changes presentation only: entity IDs, unique IDs and recorder history are not split or renamed.
 
 
 ## Shared energy block
@@ -231,7 +231,7 @@ Cycle events (`energy_profiler_cycle_completed` / `_cycle_discarded`) and their 
 
 ### Energy Profiler (system)
 
-The integration root owns its diagnostic plus every global house entity except the three percentage families separated below; every appliance and each dedicated score device are attached through `via_device`.
+The integration root owns its diagnostic plus every global house entity except the three percentage families separated below; every appliance and each dedicated score device are attached to it.
 
 | Entity | Unit | Unlocked by | Description |
 | --- | --- | --- | --- |

@@ -20,7 +20,7 @@ Nothing there is editable. The YAML block stays the single source of truth; the 
 | **<name> · Cycles** | Per-cycle measurements, means, validation and readiness estimates |
 | **<name> · Standby** | Standby gatekeeper, duration and standby-only energy analytics |
 
-The three score devices and each appliance parent hang off **Energy Profiler (system)**. The contextual devices hang off their appliance parent through `via_device`. Entity IDs, unique IDs and histories are unchanged by this presentation split.
+The three score devices and each appliance parent hang off **Energy Profiler (system)**. The contextual devices hang off their appliance parent. Entity IDs, unique IDs and histories are unchanged by this presentation split.
 
 ## Per-appliance device pages
 
