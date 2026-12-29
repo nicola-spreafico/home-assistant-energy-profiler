@@ -54,6 +54,7 @@ def build(hass, device):
 
     from homeassistant.components.sensor import SensorDeviceClass
 
+    from ..cycle_statistics import CycleStatistics
     from ..cycles_tracker import (
         CompletedTimestampSensor,
         CompletedValueSensor,
@@ -247,6 +248,7 @@ def build(hass, device):
         limits=tracking.get(CONF_LIMITS) or {},
         on_delay=run.get(CONF_ON_DELAY),
         off_delay=run.get(CONF_OFF_DELAY),
+        statistics=CycleStatistics(hass, prefix),
         completed_self_sufficiency=completed_ss,
         completed_costovertime=completed_cot,
     )

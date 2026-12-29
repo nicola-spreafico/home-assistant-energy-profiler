@@ -92,6 +92,24 @@ recorder:
 
 > ⚠️ **Do not include broadly and carve out with exclude.** It is tempting to write `include: entity_globs: [sensor.washing_machine_em_*]` plus an `exclude:` for the meters. It does not work: in Home Assistant's recorder filter, **a match on an include glob wins over the exclude glob**, so the period meters end up recorded anyway. Include narrowly instead, as shown above.
 
+## The history of the individual cycles
+
+The `_cycle_completed_*` sensors only hold the last run; the previous ones go away with the recorder's purge. Each **valid** cycle therefore also writes one point per metric to the long-term statistics, which are never purged. No entity and no recorder setting is involved.
+
+They are external statistics named `energy_profiler:<p>_cycle_<metric>`, where `<metric>` is `duration`, `energy`, `cost`, `energy_from_self`, `energy_from_grid`, `energy_from_solar`, `energy_from_battery`, `energy_from_grid_savings`, `energy_from_grid_cost` or `from_self_percentage`. Only the metrics configured for the device exist. Any statistics card can chart them:
+
+```yaml
+type: statistics-graph
+title: kWh per wash
+entities:
+  - energy_profiler:washing_machine_em_cycle_energy
+stat_types: [mean, min, max]
+period: week
+days_to_show: 365
+```
+
+Home Assistant keeps one point per hour, at the hour the cycle ended. Cycles that end within the same hour (a coffee machine, a microwave) share that point, which holds their mean, minimum and maximum. If Home Assistant restarts within that hour, the cycles before the restart weigh as one in the mean.
+
 ## The global system and score devices
 
 The house entities ([Level 8](levels/08-prosumption.md)) are split across the system and self-sufficiency/self-consumption devices, but follow the same three recorder classes:
