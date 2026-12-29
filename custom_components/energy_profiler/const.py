@@ -35,7 +35,7 @@ CONF_EFLOW_IMPORT = "import"                           # drawn from the grid (kW
 CONF_EFLOW_PRODUCTION = "production"                   # raw output of the panels (kWh)
 CONF_EFLOW_EXPORT = "export"                           # fed into the grid (kWh)
 
-# The integration root every profiled appliance hangs off (via_device). Three
+# The integration root every profiled appliance hangs off (see link_devices). Three
 # child devices isolate the global house score families without changing any
 # entity id or unique id.
 SYSTEM_DEVICE_ID = "system"

@@ -28,7 +28,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, CONF_DEFAULTS, CONF_DEVICES, SYSTEM_PREFIX
 from .schema import CONFIG_SCHEMA  # noqa: F401  (exported for HA config validation)
-from .device import build_device_config
+from .device import build_device_config, link_devices
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,6 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return False
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    link_devices(hass, entry, hass.data[DOMAIN]["devices"])
     return True
 
 

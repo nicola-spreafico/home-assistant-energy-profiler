@@ -262,7 +262,7 @@ energy_profiler:
 | [Entity reference](docs/entities.md) | Device-oriented lookup grouped exactly like the UI: main appliance, Energy, Running, Cycles and Standby |
 | [Configuration](docs/configuration.md) | Every option, grouped by area: base, shared defaults, running detection, cycle analytics, standby |
 | [Services & Actions](docs/services.md) | `reset` and the entities it supports; which entities are Lean-native meters and answer to Lean's own services |
-| [The UI surface](docs/ui.md) | Parent/child appliance pages through `via_device`, plus the system, self-sufficiency, self-consumption and prosumption devices |
+| [The UI surface](docs/ui.md) | Parent/child appliance pages, plus the system, self-sufficiency, self-consumption and prosumption devices |
 
 ### Examples
 

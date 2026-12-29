@@ -13,6 +13,9 @@ selection). The cycles *family* is the analytics consumer and requires both
 import logging
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 
 from .const import (
@@ -99,7 +102,6 @@ def _house_score_device_info(identifier: str, name: str, model: str) -> DeviceIn
         name=name,
         manufacturer="Energy Profiler",
         model=model,
-        via_device=(DOMAIN, SYSTEM_DEVICE_ID),
     )
 
 
@@ -130,7 +132,7 @@ def prosumption_device_info() -> DeviceInfo:
 def device_info_for(resolved: dict[str, Any]) -> DeviceInfo:
     """The device page for one profiled appliance.
 
-    ``via_device`` hangs every appliance off the system device, so the UI shows
+    ``link_devices`` hangs every appliance off the system device, so the UI shows
     the house readings as the parent of the devices derived from them.
     """
     return DeviceInfo(
@@ -138,7 +140,6 @@ def device_info_for(resolved: dict[str, Any]) -> DeviceInfo:
         name=resolved[CONF_NAME],
         manufacturer="Energy Profiler",
         model="Device profile",
-        via_device=(DOMAIN, SYSTEM_DEVICE_ID),
     )
 
 
@@ -164,8 +165,38 @@ def family_device_info_for(resolved: dict[str, Any], family: str) -> DeviceInfo:
         name=f"{resolved[CONF_NAME]} · {family_name}",
         manufacturer="Energy Profiler",
         model=f"Device profile · {family_name}",
-        via_device=(DOMAIN, resolved["prefix"]),
     )
+
+
+@callback
+def link_devices(hass: HomeAssistant, entry: ConfigEntry, devices: list[dict[str, Any]]) -> None:
+    """Attach every device to its parent, once the platforms have created them.
+
+    A DeviceInfo cannot name the parent any more: Home Assistant drops its
+    ``via_device`` in 2027.8, and the ``via_device_id`` replacing it does not exist
+    in the oldest release we support. Updating the registry works in all of them.
+    Links already in place are left alone, so a normal restart writes nothing.
+    """
+    registry = dr.async_get(hass)
+    ours = {
+        identifier: device
+        for device in dr.async_entries_for_config_entry(registry, entry.entry_id)
+        for domain, identifier in device.identifiers
+        if domain == DOMAIN
+    }
+    parents = dict.fromkeys(
+        (SELF_SUFFICIENCY_DEVICE_ID, SELF_CONSUMPTION_DEVICE_ID, PROSUMPTION_DEVICE_ID),
+        SYSTEM_DEVICE_ID,
+    )
+    for device in devices:
+        prefix = device["prefix"]
+        parents[prefix] = SYSTEM_DEVICE_ID
+        for family in _FAMILY_DEVICE_NAMES:
+            parents[f"{prefix}:{family}"] = prefix
+    for identifier, parent_identifier in parents.items():
+        device, parent = ours.get(identifier), ours.get(parent_identifier)
+        if device and parent and device.via_device_id != parent.id:
+            registry.async_update_device(device.id, via_device_id=parent.id)
 
 
 def build_device_config(device: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
