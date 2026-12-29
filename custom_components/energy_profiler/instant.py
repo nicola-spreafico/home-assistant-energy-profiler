@@ -20,8 +20,10 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
+
+from .coalesce import POWER_WINDOW, CoalescedSensorMixin
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,12 +39,13 @@ def _to_float(value) -> float | None:
         return None
 
 
-class InstantCostSensor(SensorEntity):
+class InstantCostSensor(CoalescedSensorMixin, SensorEntity):
     """Projected cost rate = ``(power/1000) * price * hours_factor`` (€/h, €/d, ...)."""
 
     _attr_should_poll = False
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_icon = "mdi:currency-eur"
+    _window = POWER_WINDOW
 
     def __init__(
         self, hass: HomeAssistant, *, slug: str, power_source: str, price_source: str,
@@ -65,14 +68,9 @@ class InstantCostSensor(SensorEntity):
         self._recalculate()
         self.async_on_remove(
             async_track_state_change_event(
-                self.hass, [self._power_source, self._price_source], self._on_change
+                self.hass, [self._power_source, self._price_source], self._schedule_update
             )
         )
-
-    @callback
-    def _on_change(self, event: Event) -> None:
-        self._recalculate()
-        self.async_write_ha_state()
 
     @callback
     def _recalculate(self) -> None:
@@ -83,7 +81,10 @@ class InstantCostSensor(SensorEntity):
             self._attr_native_value = None
             return
         self._attr_available = True
-        self._attr_native_value = round((power / 1000) * price * self._factor, 3)
+        # Cents are enough for a projection over a day or longer; the hourly rate is
+        # small and needs the extra digit.
+        digits = 3 if self._factor <= 1 else 2
+        self._attr_native_value = round((power / 1000) * price * self._factor, digits)
 
 
 # period -> (unit, hours in that period). The factor turns the €/h rate into € per

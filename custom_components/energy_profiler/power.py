@@ -25,10 +25,15 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
+from .coalesce import POWER_WINDOW, CoalescedSensorMixin
 from .const import CONF_FLOW_GRID, CONF_FLOW_SOLAR, FLOW_CHANNELS
 from .flows import read_weights, self_fraction, solar_fraction_of_self, source_entities
 
 _LOGGER = logging.getLogger(__name__)
+
+# Decimals of the attributed power. The meters themselves resolve about a tenth of
+# a watt; finer digits only follow the house mix and would be published nonstop.
+_POWER_DECIMALS = 1
 
 _INVALID = (None, STATE_UNAVAILABLE, STATE_UNKNOWN)
 
@@ -95,7 +100,7 @@ class PowerMaxSensor(RestoreSensor):
             self.async_write_ha_state()
 
 
-class PowerSplitSensor(SensorEntity):
+class PowerSplitSensor(CoalescedSensorMixin, SensorEntity):
     """One portion of the instantaneous power draw: ``P * fraction``.
 
     ``portion`` selects which fraction, all read from the same house flows:
@@ -112,6 +117,7 @@ class PowerSplitSensor(SensorEntity):
     _attr_device_class = SensorDeviceClass.POWER
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = "W"
+    _window = POWER_WINDOW
 
     def __init__(
         self, hass: HomeAssistant, *, slug: str, power_source: str, flows: dict,
@@ -142,8 +148,13 @@ class PowerSplitSensor(SensorEntity):
 
     @callback
     def _on_change(self, event: Event) -> None:
-        self._recalculate()
-        self.async_write_ha_state()
+        # The device's own draw is what this sensor is about: follow it at once.
+        # The house flows wake every device in the house together, and only
+        # nudge the fraction, so those are coalesced.
+        if event.data["entity_id"] == self._power_source:
+            self._update_if_changed()
+        else:
+            self._schedule_update()
 
     def _factor(self, weights: dict[str, float]) -> float:
         frac_self = self_fraction(weights)
@@ -166,4 +177,4 @@ class PowerSplitSensor(SensorEntity):
             self._attr_native_value = None
             return
         self._attr_available = True
-        self._attr_native_value = round(power * self._factor(weights), 6)
+        self._attr_native_value = round(power * self._factor(weights), _POWER_DECIMALS)

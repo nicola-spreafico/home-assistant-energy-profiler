@@ -34,6 +34,8 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
+from .cycle_statistics import CycleStatistics
+
 _LOGGER = logging.getLogger(__name__)
 
 _INVALID = (None, STATE_UNAVAILABLE, STATE_UNKNOWN)
@@ -676,6 +678,7 @@ class CycleTrackerSensor(_RestoreDecimal):
         off_delay=None,
         completed_self_sufficiency: CompletedValueSensor | None = None,
         completed_costovertime: CompletedValueSensor | None = None,
+        statistics: CycleStatistics | None = None,
         icon: str = "mdi:counter",
         name: str | None = None,
     ) -> None:
@@ -695,6 +698,7 @@ class CycleTrackerSensor(_RestoreDecimal):
         self._off_delay = off_delay
         self._completed_ss = completed_self_sufficiency
         self._completed_cot = completed_costovertime
+        self._statistics = statistics
         self._start_time = None
         self._start: dict[str, float | None] = {}
 
@@ -831,6 +835,17 @@ class CycleTrackerSensor(_RestoreDecimal):
                 completed.set(Decimal(str(deltas[name])))
                 if acc is not None:
                     acc.add(Decimal(str(deltas[name])))
+            if self._statistics is not None:
+                # A missing reading counts as 0 above, but this history is forever:
+                # better no point than a zero that looks measured.
+                history = {
+                    name: deltas[name]
+                    for name in deltas
+                    if finals[name] is not None and self._start.get(name) is not None
+                }
+                if history.get("energy") and "from_self" in history:
+                    history["from_self_percentage"] = history["from_self"] / history["energy"] * 100
+                self._statistics.async_record(stop_time, {"duration": duration_s, **history})
             event_name = EVENT_CYCLE_COMPLETED
         else:
             event_name = EVENT_CYCLE_DISCARDED

@@ -36,11 +36,18 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import DEFAULT_INDEX_PRECISION
+from .coalesce import BatchedPublishMixin, CoalescedSensorMixin, period_window
+from .const import CONF_FLOW_BATTERY, CONF_FLOW_SOLAR, DEFAULT_INDEX_PRECISION
+from .flows import read_weights, solar_fraction_of_self
 from .lean import build_period_meters
-from .split import DEFAULT_MAX_DELTA, EnergyRatioSensor
+from .split import DEFAULT_MAX_DELTA, EnergyRatioSensor, SplitPortionSensor
 
 _LOGGER = logging.getLogger(__name__)
+
+# Decimals the comparisons are published with: nothing is computed from them but
+# the ranking, which rounds the advantage to the same Wh.
+_INDEX_DECIMALS = 3
+_ADVANTAGE_DECIMALS = 3
 
 _INVALID = (None, STATE_UNAVAILABLE, STATE_UNKNOWN)
 
@@ -54,7 +61,7 @@ def _to_float(value) -> float | None:
         return None
 
 
-class DeltaCombinationSensor(RestoreSensor):
+class DeltaCombinationSensor(BatchedPublishMixin, RestoreSensor):
     """Accumulates a signed combination of house counters' *deltas*, in kWh.
 
     Never subtracts raw totals. House counters are lifetime meters that were
@@ -100,6 +107,7 @@ class DeltaCombinationSensor(RestoreSensor):
         self._terms = terms
         self._max_delta = max_delta
         self._total = Decimal(0)
+        self._unpublished = Decimal(0)
         self._last: dict[str, float | None] = {eid: None for eid in terms}
 
     async def async_added_to_hass(self) -> None:
@@ -151,18 +159,97 @@ class DeltaCombinationSensor(RestoreSensor):
         if not (0 < diff < self._max_delta):
             return
 
-        self._total += Decimal(str(diff)) * self._terms[entity_id]
+        signed = Decimal(str(diff)) * self._terms[entity_id]
+        self._total += signed
+        self._unpublished += signed
+        self._schedule_publish()
+
+    @callback
+    def _publish(self) -> None:
         self.async_write_ha_state()
+        delta, self._unpublished = self._unpublished, Decimal(0)
+        self._on_delta(delta)
+
+    @callback
+    def _on_delta(self, delta: Decimal) -> None:
+        """Hook for subclasses that attribute the signed delta just published."""
 
 
 class SelfEnergySensor(DeltaCombinationSensor):
-    """``consumption − import``: the self-consumed energy of the house."""
+    """``consumption − import``: the self-consumed energy of the house.
+
+    With ``flows`` it also drives the solar and battery portions of itself, in
+    the proportion the two are feeding the house at that moment. Splitting this
+    very total, rather than the consumption counter, is what makes the two
+    portions add up to the self-consumed energy the house publishes.
+
+    The total dips whenever the import meter ticks after the consumption one, so
+    deltas are not attributed one by one: they are netted in ``_pending`` and
+    only a positive balance is handed out. A dip is therefore repaid by the
+    energy that follows it and the portions never run backwards. They can lead
+    or trail the total by that balance, which is a meter tick or so.
+
+    Energy also waits there while the flows cannot be read, or while neither
+    channel is delivering: it is attributed at the next usable reading instead
+    of being guessed. A restart drops the balance.
+    """
 
     def __init__(self, hass: HomeAssistant, *, slug: str, consumption: str,
-                 grid_import: str, icon: str = "mdi:solar-power-variant") -> None:
+                 grid_import: str, icon: str = "mdi:solar-power-variant",
+                 flows: dict | None = None,
+                 solar_portion: SplitPortionSensor | None = None,
+                 battery_portion: SplitPortionSensor | None = None) -> None:
         super().__init__(
             hass, slug=slug, icon=icon,
             terms={consumption: 1, grid_import: -1},
+        )
+        self._flows = flows
+        self._solar = solar_portion
+        self._battery = battery_portion
+        self._pending = Decimal(0)
+
+    @callback
+    def _on_delta(self, delta: Decimal) -> None:
+        if self._flows is None:
+            return
+        self._pending += delta
+        if self._pending <= 0:
+            return
+        weights = read_weights(self.hass, self._flows)
+        if weights is None:
+            return
+        if weights.get(CONF_FLOW_SOLAR, 0.0) + weights.get(CONF_FLOW_BATTERY, 0.0) <= 0:
+            return
+        amount, self._pending = self._pending, Decimal(0)
+        solar = amount * Decimal(str(solar_fraction_of_self(weights)))
+        self._solar.add(solar)
+        # remainder: solar + battery == amount, exactly
+        self._battery.add(amount - solar)
+
+
+class PairShareSensor(EnergyRatioSensor):
+    """``a / (a + b) * 100``: one portion's share of a two-way split.
+
+    Reads the two portions themselves rather than the total they came from. They
+    were born together, while an older total carries energy from before the split
+    existed and would hold the shares down for good.
+    """
+
+    def __init__(self, hass: HomeAssistant, *, slug: str, portion: str,
+                 other: str, **kwargs) -> None:
+        super().__init__(hass, slug=slug, numerator=portion, denominator=other, **kwargs)
+
+    @callback
+    def _recalculate(self) -> None:
+        portion = _to_float((s := self.hass.states.get(self._numerator)) and s.state)
+        other = _to_float((s := self.hass.states.get(self._denominator)) and s.state)
+        if portion is None or other is None or portion + other <= 0:
+            self._attr_available = False
+            self._attr_native_value = None
+            return
+        self._attr_available = True
+        self._attr_native_value = round(
+            portion / (portion + other) * 100, self._precision
         )
 
 
@@ -191,7 +278,7 @@ class MinDenominatorRatioSensor(EnergyRatioSensor):
         await super().async_added_to_hass()
         self.async_on_remove(
             async_track_state_change_event(
-                self.hass, [self._alternate], self._async_on_change
+                self.hass, [self._alternate], self._schedule_update
             )
         )
 
@@ -218,10 +305,12 @@ class MinDenominatorRatioSensor(EnergyRatioSensor):
         # reason it is on every other ratio here: overnight the self-consumed
         # energy is a difference of two counters that do not tick together, and
         # it wanders either side of the zero it should be sitting on.
-        self._attr_native_value = round(min(max(portion / total * 100, 0.0), 100.0), 6)
+        self._attr_native_value = round(
+            min(max(portion / total * 100, 0.0), 100.0), self._precision
+        )
 
 
-class _BaselineSensor(SensorEntity):
+class _BaselineSensor(CoalescedSensorMixin, SensorEntity):
     """Base for the two views of "this device versus the house, same period"."""
 
     _attr_should_poll = False
@@ -242,6 +331,7 @@ class _BaselineSensor(SensorEntity):
         self._attr_name = slug
         self._attr_icon = icon
         self._sources = sources
+        self._window = period_window(slug)
         self._attr_native_value = None
         # Hidden helpers feed a period meter and nothing else: the meter owns
         # the public name and the long-term series, so a second one here would
@@ -254,13 +344,10 @@ class _BaselineSensor(SensorEntity):
         await super().async_added_to_hass()
         self._recalculate()
         self.async_on_remove(
-            async_track_state_change_event(self.hass, self._sources, self._on_change)
+            async_track_state_change_event(
+                self.hass, self._sources, self._schedule_update
+            )
         )
-
-    @callback
-    def _on_change(self, event: Event) -> None:
-        self._recalculate()
-        self.async_write_ha_state()
 
     @callback
     def _unavailable(self) -> None:
@@ -309,7 +396,7 @@ class BaselineIndexSensor(_BaselineSensor):
             self._unavailable()
             return
         self._attr_available = True
-        self._attr_native_value = round(device / house, 6)
+        self._attr_native_value = round(device / house, _INDEX_DECIMALS)
 
 
 class BaselineAdvantageSensor(_BaselineSensor):
@@ -357,7 +444,9 @@ class BaselineAdvantageSensor(_BaselineSensor):
             self._unavailable()
             return
         self._attr_available = True
-        self._attr_native_value = round(from_self - total * (house / 100.0), 6)
+        self._attr_native_value = round(
+            from_self - total * (house / 100.0), _ADVANTAGE_DECIMALS
+        )
 
 
 class EnergyBalanceSensor(DeltaCombinationSensor):

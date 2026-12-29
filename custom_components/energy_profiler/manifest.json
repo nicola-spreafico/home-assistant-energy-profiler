@@ -1,7 +1,7 @@
 {
   "domain": "energy_profiler",
   "name": "Energy Profiler",
-  "after_dependencies": ["sensor"],
+  "after_dependencies": ["sensor", "solcast_solar"],
   "codeowners": ["@nicola-spreafico"],
   "config_flow": true,
   "dependencies": ["recorder", "utility_meter", "lean_utility_meter"],
@@ -9,5 +9,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/nicola-spreafico/home-assistant-energy-profiler/issues",
   "requirements": [],
-  "version": "3.0.0"
+  "version": "3.1.0"
 }

@@ -27,7 +27,10 @@ from ..const import (
     CONF_LIMITS,
     CONF_ENERGY_PRICE,
     CONF_BATTERY_AVAILABLE_ENERGY,
+    CONF_BATTERY_CHARGE_POWER,
+    CONF_SOLCAST_FORECAST,
     CONF_COST_PRECISION,
+    CONF_FLOW_LOAD,
     CONF_FLOW_BATTERY,
     CONF_FLOW_SOLAR,
     DEFAULT_COST_PRECISION,
@@ -51,6 +54,7 @@ def build(hass, device):
 
     from homeassistant.components.sensor import SensorDeviceClass
 
+    from ..cycle_statistics import CycleStatistics
     from ..cycles_tracker import (
         CompletedTimestampSensor,
         CompletedValueSensor,
@@ -156,6 +160,43 @@ def build(hass, device):
     live_duration = CycleLiveDurationSensor(hass, slug=f"{prefix}_cycle_live_duration", start_snapshot=start_snap.entity_id, running_entity=running)
     entities += [duration_acc, completed_duration, duration_mean, live_duration]
 
+    cycle_energy_source = f"sensor.{prefix}_cycles_energy_mean"
+    cycle_duration_source = f"sensor.{prefix}_cycles_duration_mean"
+    cycle_count_source = f"sensor.{count_lifetime}"
+    battery_energy = device.get(CONF_BATTERY_AVAILABLE_ENERGY)
+    battery_charge_power = device.get(CONF_BATTERY_CHARGE_POWER)
+    if battery_energy and battery_charge_power:
+        from ..readiness import BatteryCycleReadyAtSensor
+
+        entities.append(
+            BatteryCycleReadyAtSensor(
+                hass,
+                slug=f"{prefix}_battery_ready_for_average_cycle_at",
+                battery_energy_source=battery_energy,
+                battery_charge_power_source=battery_charge_power,
+                cycle_energy_source=cycle_energy_source,
+                cycle_count_source=cycle_count_source,
+            )
+        )
+
+    solcast_forecast = device.get(CONF_SOLCAST_FORECAST)
+    house_load = flows.get(CONF_FLOW_LOAD) if flows else None
+    if solcast_forecast and house_load:
+        from ..readiness import SolarCycleReadyAtSensor
+
+        entities.append(
+            SolarCycleReadyAtSensor(
+                hass,
+                slug=f"{prefix}_solar_ready_for_average_cycle_at",
+                solcast_forecast=solcast_forecast,
+                house_load_source=house_load,
+                device_power_source=device[CONF_POWER],
+                cycle_energy_source=cycle_energy_source,
+                cycle_duration_source=cycle_duration_source,
+                cycle_count_source=cycle_count_source,
+            )
+        )
+
     # Self-sufficiency % (completed + mean over cycles + live), when applicable.
     completed_ss = None
     if has_self:
@@ -207,6 +248,7 @@ def build(hass, device):
         limits=tracking.get(CONF_LIMITS) or {},
         on_delay=run.get(CONF_ON_DELAY),
         off_delay=run.get(CONF_OFF_DELAY),
+        statistics=CycleStatistics(hass, prefix),
         completed_self_sufficiency=completed_ss,
         completed_costovertime=completed_cot,
     )

@@ -1,6 +1,6 @@
 # Energy Profiler
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![Marketplace Custom](https://img.shields.io/badge/Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
 [![Validate](https://github.com/nicola-spreafico/home-assistant-energy-profiler/actions/workflows/validate.yml/badge.svg)](https://github.com/nicola-spreafico/home-assistant-energy-profiler/actions/workflows/validate.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/nicola-spreafico/home-assistant-energy-profiler)](https://github.com/nicola-spreafico/home-assistant-energy-profiler/releases)
 [![License: GPL-3.0](https://img.shields.io/github/license/nicola-spreafico/home-assistant-energy-profiler)](LICENSE)
@@ -32,6 +32,10 @@ That is a deliberate order of priorities, and it rests on one asymmetry: **prese
 
 > *"Does the battery contain enough usable energy to run one average
 > dishwasher cycle without needing the grid?"*
+
+> *"At what time will the battery contain enough energy for that cycle — and
+> according to the solar forecast and the house's current background load, when
+> is the first window in which the sun can power the whole run?"*
 
 > *"How much money does the TV burn per year just sitting in standby, and is
 > the bedroom A/C running longer per cycle than it used to?"*
@@ -73,7 +77,7 @@ Point it at a device's power and energy sensors and it builds the whole analytic
 
 ### The entity count is not the number that matters
 
-A fully-equipped device exposes over two hundred entities, and that alarms people. It should not, because the quantity worth worrying about is **rows in your database**, and the two are barely related.
+A fully-equipped appliance exposes over two hundred entities, but Home Assistant presents them across five contextual device pages — overview, Energy, Running, Cycles and Standby — rather than as one undifferentiated list. The quantity worth worrying about is still **rows in your database**, and the entity count and row count are barely related.
 
 All cumulative series are backed by [Lean Utility Meter](https://github.com/nicola-spreafico/home-assistant-lean-utility-meter). A period meter writes **one consolidated long-term row per closed period** instead of one per hour, and it is kept out of the recorder entirely, so it writes **no state rows at all** — while the dashboards stay live.
 
@@ -95,6 +99,41 @@ Hard dependency on [lean_utility_meter](https://github.com/nicola-spreafico/home
 API used by this integration. Install it first; without it, Energy Profiler does
 not set up.
 
+Optional dependency on [Solcast PV Forecast](https://github.com/BJReplay/ha-solcast-solar),
+used only by the cycle solar-readiness timestamp. Energy Profiler deliberately
+standardizes that feature on Solcast because its detailed time-series forecast
+supplies the required accuracy and interval data. Without Solcast, omit
+`solcast_forecast`: every other profile and entity continues to work.
+
+## Installation
+
+### Marketplace (Home Assistant 2026.11 or newer)
+
+[![Open in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=nicola-spreafico&repository=home-assistant-energy-profiler&category=integration)
+
+The Marketplace is built into Home Assistant and replaces HACS. Use the button
+above, or:
+
+1. Open **Settings > Marketplace** and select **Add from link**.
+2. Enter `nicola-spreafico/home-assistant-energy-profiler` and select **Add**.
+   Connect your GitHub account if the Marketplace asks for it.
+3. Open **Energy Profiler** in the list and select **Install**.
+4. Restart Home Assistant if a repair asks for it.
+
+### HACS (Home Assistant 2026.10 or older)
+
+Use [Install Energy Profiler with HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=nicola-spreafico&repository=home-assistant-energy-profiler&category=integration), or:
+
+1. Open HACS.
+2. Add this repository as a custom repository, with the **Integration** type.
+3. Install **Energy Profiler**.
+4. Restart Home Assistant.
+
+### Manual installation
+
+Copy `custom_components/energy_profiler` into the Home Assistant
+`custom_components` directory, then restart Home Assistant.
+
 ## Quick Start
 
 ### Only have a power sensor?
@@ -113,13 +152,13 @@ energy_profiler:
       energy: sensor.dishwasher_energy
 ```
 
-The configuration stays in YAML, but the result is visible under *Settings → Devices & Services*: one device per appliance, the system device for shared global readings, and three separate score devices for self-sufficiency, self-consumption and prosumption. See [The UI surface](docs/ui.md).
+The configuration stays in YAML, but the result is visible under *Settings → Devices & Services*. Each appliance gets a compact main device plus contextual **Energy**, **Running**, **Cycles** and **Standby** children when those families are enabled. Shared readings remain on the system device and the three dedicated score devices. See [The UI surface](docs/ui.md).
 
 Then configure the recorder — this part is **not optional**: the period meters write their own long-term statistics, and letting the recorder record them too corrupts the series with duplicate rows. [Recorder Setup](docs/recorder.md) tells you exactly what to include or exclude depending on how your system is set up.
 
 ## The levels
 
-A fully-equipped device exposes **220 entities** — which is a lot to meet all at once. So don't: the integration is built as a ladder, and every rung is useful on its own. Each level asks one question about what you already have, and answers with a specific set of sensors. (And the number is not a database problem — see [The entity count is not the number that matters](#the-entity-count-is-not-the-number-that-matters).)
+A fully-equipped appliance exposes **222 entities**, grouped into the same five contextual device pages described above. The integration is also built as a ladder, and every rung is useful on its own: each level asks one question about what you already have and answers with a specific set of sensors. (And the number is not a database problem — see [The entity count is not the number that matters](#the-entity-count-is-not-the-number-that-matters).)
 
 | Level | You have… | You get | New | Total |
 | --- | --- | --- | --- | --- |
@@ -129,14 +168,14 @@ A fully-equipped device exposes **220 entities** — which is a lot to meet all 
 | **[4 — Solar vs battery](docs/levels/04-solar-battery.md)** | …and the battery discharge flow | how much was sunshine, how much was the battery | 18 | 59 |
 | **[5 — Running](docs/levels/05-running.md)** | a way to tell "on" from "off" | the whole block again, over running time only | 50 | 109 |
 | **[6 — Standby](docs/levels/06-standby.md)** | a way to spot idle draw | the whole block again, over vampire waste | 50 | 159 |
-| **[7 — Cycles](docs/levels/07-cycles.md)** | appliances that run in cycles | per-run energy, cost and solar share, plus battery coverage | 55 | 214 |
-| **[8 — Prosumption](docs/levels/08-prosumption.md)** | the house energy counters | how well production and consumption met, and a fair per-device leaderboard | 6 (+29 house) | 220 |
+| **[7 — Cycles](docs/levels/07-cycles.md)** | appliances that run in cycles | per-run analytics, battery coverage and battery/solar ready times | 57 | 216 |
+| **[8 — Prosumption](docs/levels/08-prosumption.md)** | the house energy counters | how well production and consumption met, and a fair per-device leaderboard | 6 (+29 house) | 222 |
 
 Counts assume the default `periods: [daily, monthly, yearly]` and every optional source configured; fewer options mean fewer entities. Level 8 is the only one whose count is mostly *house* entities rather than per-device ones — see below.
 
 **Levels 1–4 ask what you can measure.** Each optional source adds a sub-block: a price brings cost, the house grid and load flows bring the solar/grid split, a battery flow splits that again into panels versus battery. They also compose — a price *and* the flows together unlock savings and grid cost, which neither gives alone.
 
-**Levels 5–7 ask which slice you measure it over.** They mostly replicate the block you already built over a gated slice of the consumption. Teach the integration to tell running from idle and you get the same energy, cost and solar breakdown for running time and for standby waste, separately. For cycle-tracked appliances, an optional usable-battery-energy gauge also answers whether the battery currently contains at least one observed average cycle. That multiplication is exactly why the total reaches 214 — and why it is far less to learn than the number suggests.
+**Levels 5–7 ask which slice you measure it over.** They mostly replicate the block you already built over a gated slice of the consumption. Teach the integration to tell running from idle and you get the same energy, cost and solar breakdown for running time and for standby waste, separately. For cycle-tracked appliances, optional battery and forecast inputs also answer whether the battery contains one average cycle, when charging will get it there, and when forecast solar can continuously cover a run alongside the current house load. That multiplication is exactly why the total reaches 216 — and why it is far less to learn than the number suggests.
 
 **Level 8 turns the question around.** Levels 1–7 all look at where an appliance's energy came *from*. Level 8 looks at what happened to the energy you *produced* — a question that only exists at house level, since no appliance has a production of its own. It reads energy counters rather than the instantaneous flows, so it stands alone: you can have it without any of the others. What it gives back to the devices is a **baseline**, and with it the one thing per-device percentages cannot deliver on their own — a leaderboard that is fair to appliances which cannot be rescheduled.
 
@@ -189,6 +228,10 @@ energy_profiler:
       grid: sensor.grid_import_power
       battery: sensor.battery_discharge_power
     battery_available_energy: sensor.battery_available_energy  # current usable kWh; cycle estimate
+    battery_charge_power: sensor.battery_charge_power
+    solcast_forecast:
+      today: sensor.solcast_pv_forecast_forecast_today
+      tomorrow: sensor.solcast_pv_forecast_forecast_tomorrow
     energy_flows:                                # level 8: prosumption + leaderboard
       consumption: sensor.house_consumption_energy_total
       import: sensor.grid_import_energy_total
@@ -216,10 +259,10 @@ energy_profiler:
 | --- | --- |
 | [Recorder Setup](docs/recorder.md) | **Read this first.** What to exclude/include and why, with ready-made blocks for both exclude-based and include-based (whitelist) systems |
 | [The levels](#the-levels) | The guided path: [1 Energy](docs/levels/01-energy.md) → [2 Cost](docs/levels/02-cost.md) → [3 Self-sufficiency](docs/levels/03-self-sufficiency.md) → [4 Solar vs battery](docs/levels/04-solar-battery.md) → [5 Running](docs/levels/05-running.md) → [6 Standby](docs/levels/06-standby.md) → [7 Cycles](docs/levels/07-cycles.md) → [8 Prosumption](docs/levels/08-prosumption.md). Each page: minimum config and the exact sensors it unlocks |
-| [Entity reference](docs/entities.md) | Flat lookup: you see an entity, you want to know what it is, what unlocked it and how to record it |
+| [Entity reference](docs/entities.md) | Device-oriented lookup grouped exactly like the UI: main appliance, Energy, Running, Cycles and Standby |
 | [Configuration](docs/configuration.md) | Every option, grouped by area: base, shared defaults, running detection, cycle analytics, standby |
 | [Services & Actions](docs/services.md) | `reset` and the entities it supports; which entities are Lean-native meters and answer to Lean's own services |
-| [The UI surface](docs/ui.md) | The device pages: one per appliance, the global system page, and separate self-sufficiency, self-consumption and prosumption pages |
+| [The UI surface](docs/ui.md) | Parent/child appliance pages through `via_device`, plus the system, self-sufficiency, self-consumption and prosumption devices |
 
 ### Examples
 

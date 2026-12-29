@@ -36,6 +36,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
+from .coalesce import CoalescedSensorMixin, period_window
 from .const import CONF_FLOW_BATTERY, CONF_FLOW_SOLAR, DEFAULT_PERCENTAGE_PRECISION
 from .flows import read_weights, self_fraction, solar_fraction_of_self
 
@@ -43,6 +44,13 @@ _LOGGER = logging.getLogger(__name__)
 
 # Energy deltas above this (kWh) are treated as meter resets / spikes and skipped.
 DEFAULT_MAX_DELTA = 5.0
+
+# Decimals a percentage is published with. One more than the UI shows: finer
+# digits change at every evaluation and each change is pushed to every browser.
+PERCENTAGE_DECIMALS = 2
+# For a percentage other sensors multiply by an energy: on a yearly total of
+# thousands of kWh the published rounding would become a visible error.
+BASELINE_DECIMALS = 6
 
 _INVALID = (None, STATE_UNAVAILABLE, STATE_UNKNOWN)
 
@@ -190,7 +198,7 @@ class EnergyFlowSplitter(SplitPortionSensor):
             battery.add(self_portion)
 
 
-class EnergyRatioSensor(SensorEntity):
+class EnergyRatioSensor(CoalescedSensorMixin, SensorEntity):
     """Live percentage view of the split: ``numerator / denominator * 100``.
 
     Used for self-sufficiency (``from_self / total``) and for each portion's
@@ -202,7 +210,7 @@ class EnergyRatioSensor(SensorEntity):
     _attr_should_poll = False
     _attr_native_unit_of_measurement = "%"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    # Display only: the state keeps the 6 decimals the ratio is computed to.
+    # Display only: the state keeps ``precision`` decimals.
     _attr_suggested_display_precision = DEFAULT_PERCENTAGE_PRECISION
 
     def __init__(
@@ -215,6 +223,8 @@ class EnergyRatioSensor(SensorEntity):
         icon: str = "mdi:solar-power-variant",
         name: str | None = None,
         visible: bool = True,
+        maximum: float | None = None,
+        precision: int = PERCENTAGE_DECIMALS,
     ) -> None:
         self.hass = hass
         self.entity_id = f"sensor.{slug}"
@@ -223,6 +233,11 @@ class EnergyRatioSensor(SensorEntity):
         self._attr_icon = icon
         self._numerator = numerator
         self._denominator = denominator
+        # Open by default: on a share of the consumption, a reading above 100 is
+        # a measurement fault that should stay visible.
+        self._maximum = maximum
+        self._precision = precision
+        self._window = period_window(slug)
         self._attr_native_value = None
         # Ratios that exist only to feed a period meter are registered but
         # hidden: the meter carries the name and the history, and showing both
@@ -239,14 +254,9 @@ class EnergyRatioSensor(SensorEntity):
         self._recalculate()
         self.async_on_remove(
             async_track_state_change_event(
-                self.hass, [self._numerator, self._denominator], self._async_on_change
+                self.hass, [self._numerator, self._denominator], self._schedule_update
             )
         )
-
-    @callback
-    def _async_on_change(self, event: Event) -> None:
-        self._recalculate()
-        self.async_write_ha_state()
 
     @callback
     def _recalculate(self) -> None:
@@ -264,4 +274,7 @@ class EnergyRatioSensor(SensorEntity):
         # true value is zero — it wanders a few hundredths of a Wh either side.
         # Publishing that as "-2.3% self-sufficient" would be noise dressed as a
         # reading, and it propagates into everything scored against it.
-        self._attr_native_value = round(max(0.0, (portion / total) * 100), 6)
+        ratio = max(0.0, (portion / total) * 100)
+        if self._maximum is not None:
+            ratio = min(ratio, self._maximum)
+        self._attr_native_value = round(ratio, self._precision)

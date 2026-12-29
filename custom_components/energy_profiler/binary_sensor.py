@@ -34,8 +34,9 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.template import result_as_boolean
 
 from . import families
+from .coalesce import flush_device_energy
 from .const import DOMAIN
-from .device import device_info_for, entity_label
+from .device import entity_label, family_device_info_for
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,13 +56,18 @@ async def async_setup_entry(hass, entry, async_add_entities):
     """Build the binary sensors for every resolved device."""
     entities = []
     for device in hass.data[DOMAIN].get("devices", []):
-        info = device_info_for(device)
         prefix = device["prefix"]
-        for entity in families.build_binary_sensors(hass, device):
-            entity._attr_device_info = info
-            entity._attr_has_entity_name = True
-            entity._attr_name = entity_label(entity.entity_id.split(".", 1)[1], prefix)
-            entities.append(entity)
+        for family, family_entities in families.build_binary_sensor_groups(
+            hass, device
+        ).items():
+            info = family_device_info_for(device, family)
+            for entity in family_entities:
+                entity._attr_device_info = info
+                entity._attr_has_entity_name = True
+                entity._attr_name = entity_label(
+                    entity.entity_id.split(".", 1)[1], prefix
+                )
+                entities.append(entity)
     async_add_entities(entities)
 
 
@@ -83,6 +89,16 @@ class _RunningBase(BinarySensorEntity, RestoreEntity):
         last = await self.async_get_last_state()
         if last is not None and last.state in (STATE_ON, "off"):
             self._attr_is_on = last.state == STATE_ON
+
+    @callback
+    def async_write_ha_state(self) -> None:
+        # Every flavor publishes through here, so none can flip its state while
+        # energy drawn before the flip is still waiting to be published.
+        slug = self.entity_id.split(".", 1)[1]
+        flush_device_energy(
+            self.hass, slug.removesuffix("_running").removesuffix("_standby")
+        )
+        super().async_write_ha_state()
 
     @property
     def icon(self) -> str:
@@ -150,8 +166,15 @@ class _DebouncedPowerBase(_RunningBase):
     def _schedule(self, target: bool, delay) -> None:
         self._cancel()
         self._pending = target
+
+        @callback
+        def fire(_now) -> None:
+            # Mark the actual timer callable, not only _fire: an unmarked
+            # wrapper is dispatched to an executor by Home Assistant.
+            self._fire(target)
+
         self._unsub_timer = async_call_later(
-            self.hass, delay, lambda _now: self._fire(target)
+            self.hass, delay, fire
         )
 
     @callback

@@ -8,6 +8,8 @@ Levels 3 and 4 tell you where each appliance's energy **came from**. This level 
 
 **Prerequisites:** none of the other levels, technically — this one reads energy counters rather than the instantaneous flows. In practice it pairs with [Level 3](03-self-sufficiency.md): the per-device half of this level needs the per-device split that Level 3 builds.
 
+> **Home Assistant devices:** house scores stay on their dedicated global devices; per-appliance ranking index and advantage appear on **<name> · Energy**.
+
 ---
 
 ## Part 1 — One energy, two questions
@@ -70,6 +72,8 @@ The **complement of prosumption is the only real waste**: energy that existed, a
 And it changes the question it asks with the season on its own: in winter it tracks self-consumption, in summer self-sufficiency. That is why it works as a single year-round number where neither of the other two does.
 
 > **Terminology.** Self-sufficiency and self-consumption are the standard pair in the photovoltaic literature (often SSR and SCR), and their common numerator is the same `E_self` used here. Normalising by `min()` is what statistics calls an *overlap coefficient*. "Prosumption" is this integration's name for it.
+
+> **With a battery**, a period can self-consume more than it produced, because part of that energy was generated earlier: a day that starts on battery has used several kWh before the panels make the first one. Self-consumption is therefore capped at 100, like prosumption. The cap does not touch the kWh counters.
 
 ---
 
@@ -210,10 +214,12 @@ Historical exports must apply the same inclusion rule.
 | Entity | Unit | Needs | Description |
 | --- | --- | --- | --- |
 | `energy_profiler_self_energy_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | — | `E_self`: consumption not imported, accumulated from signed deltas so a meter reset cannot leak in |
+| `energy_profiler_self_energy_from_solar/battery_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | `power_flows` with 2 channels | `E_self` split between panels and battery discharge. The two add up to `E_self` from the moment they are created, within a meter tick; energy that arrives while the flows are unreadable is attributed at the next reading |
+| `energy_profiler_self_energy_from_solar/battery_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | `power_flows` with 2 channels | Each channel's share of `E_self`; the two sum to 100 |
 | `energy_profiler_consumption_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | — | House consumption observed by the integration — also the denominator of self-sufficiency |
 | `energy_profiler_production_lifetime` 💤 ↺ (+ `_<period>` 🚫) | kWh | `production` | House production observed by the integration — also the denominator of self-consumption and prosumption |
 | `energy_profiler_self_sufficiency_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | — | `E_self / consumption`. **The baseline** every per-device comparison divides by |
-| `energy_profiler_self_consumption_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | `production` | `E_self / production` |
+| `energy_profiler_self_consumption_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | `production` | `E_self / production` — capped at 100 |
 | `energy_profiler_prosumption_percentage_lifetime` 💤 (+ `_<period>` 🚫) | % | `production` | `E_self / min(consumption, production)` — capped at 100 |
 | `energy_profiler_energy_balance` 📈 | kWh | all four | Diagnostic: `(consumption − import) − (production − export)`, which must sit at ~0 |
 | `energy_profiler_self_ranking_<period>` 💤 | — | — | The leaderboard. State = leading device; attributes carry the ordered table |

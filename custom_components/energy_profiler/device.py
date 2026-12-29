@@ -27,6 +27,8 @@ from .const import (
     PROSUMPTION_DEVICE_NAME,
     CONF_ENERGY_PRICE,
     CONF_BATTERY_AVAILABLE_ENERGY,
+    CONF_BATTERY_CHARGE_POWER,
+    CONF_SOLCAST_FORECAST,
     CONF_POWER_FLOWS,
     CONF_ENERGY_FLOWS,
     CONF_NAME_SUFFIX,
@@ -51,6 +53,8 @@ _LOGGER = logging.getLogger(__name__)
 _INHERITABLE = (
     CONF_ENERGY_PRICE,
     CONF_BATTERY_AVAILABLE_ENERGY,
+    CONF_BATTERY_CHARGE_POWER,
+    CONF_SOLCAST_FORECAST,
     CONF_POWER_FLOWS,
     CONF_LIVE_UPDATE_INTERVAL,
     CONF_PERIODS,
@@ -135,6 +139,32 @@ def device_info_for(resolved: dict[str, Any]) -> DeviceInfo:
         manufacturer="Energy Profiler",
         model="Device profile",
         via_device=(DOMAIN, SYSTEM_DEVICE_ID),
+    )
+
+
+_FAMILY_DEVICE_NAMES = {
+    FAMILY_ENERGY: "Energy",
+    FAMILY_RUNNING: "Running",
+    FAMILY_CYCLES: "Cycles",
+    FAMILY_STANDBY: "Standby",
+}
+
+
+def family_device_info_for(resolved: dict[str, Any], family: str) -> DeviceInfo:
+    """Return the logical child device that owns one analytics family.
+
+    Power and the presentation-only status remain on the appliance device. The
+    larger analytical families get their own child devices so Home Assistant's
+    device pages stay navigable. Entity unique ids do not depend on this device
+    identifier, therefore moving them preserves entity ids and recorder history.
+    """
+    family_name = _FAMILY_DEVICE_NAMES[family]
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"{resolved['prefix']}:{family}")},
+        name=f"{resolved[CONF_NAME]} · {family_name}",
+        manufacturer="Energy Profiler",
+        model=f"Device profile · {family_name}",
+        via_device=(DOMAIN, resolved["prefix"]),
     )
 
 

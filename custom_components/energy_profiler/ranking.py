@@ -32,9 +32,10 @@ import logging
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
+from .coalesce import CoalescedSensorMixin, period_window
 from .const import CONF_INCLUDE_IN_RANKING, CONF_NAME, SYSTEM_PREFIX
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,7 +54,7 @@ def _to_float(value) -> float | None:
         return None
 
 
-class SelfRankingSensor(SensorEntity):
+class SelfRankingSensor(CoalescedSensorMixin, SensorEntity):
     """Devices ordered by self-production advantage over one period.
 
     The state is the leader's name, so the entity is readable on its own; the
@@ -80,6 +81,7 @@ class SelfRankingSensor(SensorEntity):
         self.entity_id = f"sensor.{slug}"
         self._attr_unique_id = slug
         self._cycle = cycle
+        self._window = period_window(slug)
         self._house_self = house_self
         self._house_consumption = house_consumption
         # (label, advantage, index, percentage, energy) sources per device.
@@ -106,11 +108,14 @@ class SelfRankingSensor(SensorEntity):
             sources += [device["advantage"], device["index"],
                         device["percentage"], device["energy"]]
         self.async_on_remove(
-            async_track_state_change_event(self.hass, sources, self._on_change)
+            async_track_state_change_event(self.hass, sources, self._schedule_update)
         )
 
     @callback
-    def _on_change(self, event: Event) -> None:
+    def _update_if_changed(self) -> None:
+        # The table is in the attributes, so the leader's name staying put says
+        # nothing about whether the rows moved. Always publish: Home Assistant
+        # itself drops a state whose attributes are identical.
         self._recalculate()
         self.async_write_ha_state()
 
