@@ -8,6 +8,9 @@ self/grid balancer): it accumulates only the *positive* increments of the hardwa
 energy sensor and skips resets, so a plug swap or a sensor-id change never resets the
 number and never injects a phantom delta into any downstream sensor.
 
+A plug can also read 0 for a moment (typically while Home Assistant restarts) and then
+go back to its real reading. That return is not consumption: see ``_delta``.
+
 Kept as a RestoreSensor (like the cost/split accumulators) for consistency and to
 avoid coupling to core ``utility_meter`` constructor internals.
 """
@@ -30,6 +33,10 @@ from .coalesce import BatchedPublishMixin
 
 _LOGGER = logging.getLogger(__name__)
 
+# Largest step up from a reading of exactly 0 that can be consumption (kWh). Above it
+# the 0 was not a real reading. Same size as the split's spike guard.
+MAX_STEP_FROM_ZERO = 5.0
+
 _INVALID = (None, STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 
@@ -47,6 +54,8 @@ class EnergyLifetimeSensor(BatchedPublishMixin, RestoreSensor):
 
     # Reads the hardware, so it sets the pace of everything downstream.
     _batched = True
+    # A hardware reading can be momentarily wrong; our own totals cannot.
+    _hardware_source = True
 
     _attr_should_poll = False
     _attr_device_class = SensorDeviceClass.ENERGY
@@ -70,6 +79,8 @@ class EnergyLifetimeSensor(BatchedPublishMixin, RestoreSensor):
         self._energy_source = energy_source
         self._total = Decimal(0)
         self._last_energy: float | None = None
+        # Reading before the last drop, until it is known whether it was a real reset.
+        self._before_drop: float | None = None
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -85,7 +96,7 @@ class EnergyLifetimeSensor(BatchedPublishMixin, RestoreSensor):
             self._register_flusher()
 
         state = self.hass.states.get(self._energy_source)
-        self._last_energy = _to_float(state.state if state else None)
+        self._last_energy = self._first_baseline(_to_float(state.state if state else None))
 
         self.async_on_remove(
             async_track_state_change_event(
@@ -102,6 +113,45 @@ class EnergyLifetimeSensor(BatchedPublishMixin, RestoreSensor):
         self._total = Decimal(0)
         self.async_write_ha_state()
 
+    def _first_baseline(self, reading: float | None) -> float | None:
+        """Do not start from a 0: at startup it may be a placeholder for the real reading.
+
+        A plug that really is at 0 only loses its first increment.
+        """
+        return None if self._hardware_source and reading == 0 else reading
+
+    def _delta(self, previous: float, new: float) -> float:
+        """Energy drawn between two readings, telling real resets from momentary drops.
+
+        After a real reset (or a swap with a newer plug) the counter climbs again
+        from its low value and every step counts. After a momentary drop it comes
+        back in one step: only what exceeds the reading before the drop is energy.
+        """
+        if not self._hardware_source:
+            return new - previous
+
+        if new < previous:
+            self._before_drop = previous
+            return 0.0
+
+        before = self._before_drop
+        if before is not None and new >= before:
+            self._before_drop = None
+            # Past the halfway point the counter got there by climbing: real reset.
+            if previous < before / 2:
+                return new - before
+
+        diff = new - previous
+        if previous == 0 and diff > MAX_STEP_FROM_ZERO:
+            _LOGGER.warning(
+                "%s: %s went from 0 to %s in one step: taken as its real reading, not as consumption",
+                self.entity_id,
+                self._energy_source,
+                new,
+            )
+            return 0.0
+        return diff
+
     @callback
     def _async_on_energy_change(self, event: Event) -> None:
         new_state = event.data.get("new_state")
@@ -110,14 +160,15 @@ class EnergyLifetimeSensor(BatchedPublishMixin, RestoreSensor):
             return
 
         previous = self._last_energy
-        self._last_energy = new_energy
         if previous is None:
+            self._last_energy = self._first_baseline(new_energy)
             return
+        self._last_energy = new_energy
 
-        diff = new_energy - previous
-        # Skip resets / no-change; never subtract. A large delta after downtime is
-        # real energy and is intentionally kept (matches the old utility_meter, which
-        # did not cap) — the per-event spike guards live in the cost/split consumers.
+        # Never subtract. A large delta after downtime is real energy and is
+        # intentionally kept (matches the old utility_meter, which did not cap) —
+        # the per-event spike guards live in the cost/split consumers.
+        diff = self._delta(previous, new_energy)
         if diff <= 0:
             return
 
@@ -140,6 +191,7 @@ class GatedEnergyAccumulator(EnergyLifetimeSensor):
 
     # Its source is the lifetime, which already moves on the shared tick.
     _batched = False
+    _hardware_source = False
 
     def __init__(
         self,
